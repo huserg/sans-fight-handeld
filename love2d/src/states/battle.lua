@@ -216,9 +216,9 @@ function Battle:showSansText(text)
 end
 
 function Battle:onAttackFinished()
-    -- Despawn any projectiles left over from the attack that just ended so they
-    -- don't bleed into the player turn or the next attack.
-    self:clearEntities()
+    -- Do NOT clear entities here: BTS lets in-flight projectiles keep travelling
+    -- and self-destruct at the layout edge (Battle.xml:1149-1176). Stale entities
+    -- are cleared in onDialogueDone, right before the next attack loads.
 
     local mode = self.game.simulatorMode
 
@@ -293,6 +293,11 @@ function Battle:onDialogueDone()
         end
     end
 
+    -- Clear any projectiles still travelling from the previous attack before the
+    -- next one starts. Done here (not in onAttackFinished) so bones keep flying
+    -- during the player-turn menu, matching BTS behaviour. Unconditional so a
+    -- turn without an attack can never carry stale entities into the next phase.
+    self:clearEntities()
     if turn and turn.attack then
         if not self.sequencer:loadAttack(turn.attack) then
             -- Attack CSV missing — skip to next turn.

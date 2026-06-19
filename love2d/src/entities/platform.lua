@@ -2,6 +2,12 @@
 -- A moving surface the player heart can stand on in blue (gravity) mode.
 -- Built by tiling a small sprite across the requested width.
 
+local Constants = require("src.core.constants")
+
+-- BTS layout boundary used for direction-aware cull (Battle.xml:4890-4953).
+local LAYOUT_W = Constants.SCREEN_W   -- 640
+local LAYOUT_H = Constants.SCREEN_H   -- 480
+
 local Platform = {}
 Platform.__index = Platform
 
@@ -74,9 +80,15 @@ function Platform:update(dt)
 
     if self.reverse and self.combatZone then
         self:bounce()
-    elseif self.x + self.width < -200 or self.x > 840
-        or self.y < -200 or self.y > 680 then
-        self.dead = true
+    else
+        -- Layout-edge culling matching BTS (Battle.xml:4890-4953): destroy only
+        -- once the platform has fully cleared the layout on its exit side.
+        if (self.vx > 0 and self.x > LAYOUT_W)
+        or (self.vx < 0 and self.x + self.width < 0)
+        or (self.vy > 0 and self.y > LAYOUT_H)
+        or (self.vy < 0 and self.y + self.height < 0) then
+            self.dead = true
+        end
     end
 end
 

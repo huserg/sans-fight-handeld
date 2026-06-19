@@ -3,6 +3,12 @@
 -- Bones are drawn by repeating a middle segment between two end caps
 
 local AssetsConfig = require("src.core.assets_config")
+local Constants    = require("src.core.constants")
+
+-- BTS layout dimensions: bones are culled at the layout boundary, not an
+-- arbitrary screen-padding box (Battle.xml:4890-4953).
+local LAYOUT_W = Constants.SCREEN_W   -- 640
+local LAYOUT_H = Constants.SCREEN_H   -- 480
 
 local Bone = {}
 Bone.__index = Bone
@@ -126,8 +132,15 @@ function Bone:update(dt)
         end
     end
 
-    -- Kill if way off screen
-    if self.x < -200 or self.x > 840 or self.y < -200 or self.y > 680 then
+    -- Layout-edge culling matching BTS (Battle.xml:4890-4953): destroy the bone
+    -- only once it has fully left the layout on its exit side.  A bone entering
+    -- from outside the opposite edge must not be destroyed at spawn.
+    local halfW = self.width / 2
+    local halfH = self.height / 2
+    if (self.vx > 0 and self.x - halfW > LAYOUT_W)
+    or (self.vx < 0 and self.x + halfW < 0)
+    or (self.vy > 0 and self.y - halfH > LAYOUT_H)
+    or (self.vy < 0 and self.y + halfH < 0) then
         self.dead = true
     end
 end

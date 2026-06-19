@@ -43,7 +43,7 @@ local function spawnSineBones(seq, count, spacing, speed, height)
         local bone = Bone.new(x, top + length / 2, length, "vertical", 0)
         local vx = (direction == 0) and speed or -speed
         bone:setVelocity(vx, 0)
-        bone:setLifetime(10)
+        -- No lifetime: layout-edge culling is authoritative (BTS has no timer).
         seq.battle:addEntity(bone)
     end
 
@@ -166,7 +166,7 @@ function AttackSequencer:registerHandlers()
         elseif direction == 3 then vy = -speed end
 
         bone:setVelocity(vx, vy)
-        bone:setLifetime(10)
+        -- No lifetime: layout-edge culling is authoritative (BTS has no timer).
         self.battle:addEntity(bone)
     end
 

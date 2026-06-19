@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.2.1] - 2026-06-18
+
+### Fixed
+
+- **Gravity / slam attack movement:** the soul could no longer be steered while
+  Sans slammed it around (the "gravity" attack). The port treated a slam as an
+  exclusive mode (`updateSlam`) that took over the update loop and ignored all
+  input, gravity and jumping until the soul hit a wall. The C2 original
+  (`Event sheets/Battle.xml`, "SansSlam") only sets the gravity-axis velocity to
+  `MaxFallSpeed` and flags the soul as slammed; the normal blue-mode physics keep
+  running, so the player can still dodge perpendicular mid-slam. Reworked `slam`
+  to match: it launches the soul along the gravity axis and the regular blue-mode
+  update handles the flight, with the slam resolving (pin + optional impact
+  damage) on wall contact in `checkGroundCollision`. Added `test_player_heart`
+  covering mid-slam steering, wall pinning, and post-slam sliding.
+
 ## [2.2.0] - 2026-06-17
 
 ### Fidelity overhaul (tester round 1: R1-R9)

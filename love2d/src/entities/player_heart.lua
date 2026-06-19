@@ -75,9 +75,12 @@ function PlayerHeart.new(combatZone)
     -- Max fall speed (adjustable per attack via HeartMaxFallSpeed)
     self.maxFallSpeed = MAX_FALL_SPEED
 
-    -- Slam attack state
-    self.slamming = false
-    self.slamDir = 1
+    -- Slam attack state. A slam is just an initial velocity along the gravity
+    -- axis plus an impact flag: normal blue-mode physics keeps running, so the
+    -- soul still falls, jumps and steers perpendicular while it travels (matches
+    -- the C2 original, where SansSlam only sets the gravity-axis speed). The
+    -- flag is consumed on wall impact to apply the hit.
+    self.slammed = false
     self.slamDamage = false
     self.pendingSlamDamage = false
 
@@ -121,55 +124,40 @@ function PlayerHeart:resetForAttack()
     self.grounded = false
     self.gravityDirection = "down"
     self.ridingPlatform = nil
-    self.slamming = false
+    self.slammed = false
     self.slamDamage = false
     self.pendingSlamDamage = false
 end
 
--- Slam direction to the gravity direction it establishes once the soul is
--- pinned against that wall (0=right, 1=down, 2=left, 3=up).
+-- Cardinal gravity unit vectors (right/down/left/up). The original keys these
+-- off PlayerHeart.Angle (0/90/180/270); here the matching unit vectors.
+local GRAVITY_UNIT = {
+    down  = { 0,  1 },
+    up    = { 0, -1 },
+    left  = { -1, 0 },
+    right = { 1,  0 },
+}
+
+-- Slam direction to the gravity direction it establishes (0=right, 1=down,
+-- 2=left, 3=up). C2 Angle = floor(Param0)*90.
 local SLAM_DIRECTION = { [0] = "right", [1] = "down", [2] = "left", [3] = "up" }
 
--- Slam the heart against a wall (direction 0=right, 1=down, 2=left, 3=up)
+-- Slam the soul toward a wall (direction 0=right, 1=down, 2=left, 3=up).
+-- Faithful to the C2 original (Battle.xml "SansSlam"): this sets gravity along
+-- that direction and launches the soul at MaxFallSpeed, then returns control to
+-- the normal blue-mode update. It deliberately does NOT take over the loop, so
+-- gravity, jumping and perpendicular steering keep working while the soul flies,
+-- so the player can still dodge mid-slam. A negative/zero MaxFallSpeed simply
+-- launches away from / not at all toward the wall (the "soul lifted" effect).
+-- The `slammed` flag is consumed on wall impact (see checkGroundCollision).
 function PlayerHeart:slam(direction)
-    self.slamming = true
-    self.slamDir = direction or 1
-    self.vx, self.vy = 0, 0
-end
-
-function PlayerHeart:updateSlam(dt)
-    local s = self.maxFallSpeed
-    local dir = self.slamDir
-
-    -- A zero/negative slam speed would never reach a wall: end immediately
-    -- so the heart can't freeze (e.g. sans_final sets MaxFallSpeed 0 first).
-    if s <= 0 then
-        self.slamming = false
-        self.vx, self.vy = 0, 0
-        return
-    end
-
-    if dir == 0 then self.x = self.x + s * dt
-    elseif dir == 1 then self.y = self.y + s * dt
-    elseif dir == 2 then self.x = self.x - s * dt
-    elseif dir == 3 then self.y = self.y - s * dt end
-
-    local ix1, iy1, ix2, iy2 = self.combatZone:getInnerBounds()
-    local mx, my = self.originX, self.originY
-    if dir == 0 and self.x + mx >= ix2 then self.x = ix2 - mx; self.slamming = false
-    elseif dir == 1 and self.y + my >= iy2 then self.y = iy2 - my; self.slamming = false
-    elseif dir == 2 and self.x - mx <= ix1 then self.x = ix1 + mx; self.slamming = false
-    elseif dir == 3 and self.y - my <= iy1 then self.y = iy1 + my; self.slamming = false end
-
-    if not self.slamming then
-        self.vx, self.vy = 0, 0
-        -- Impact damage if SansSlamDamage was enabled (battle applies it)
-        if self.slamDamage then self.pendingSlamDamage = true end
-        -- The slam pins the soul against the wall it hit, which becomes the
-        -- new gravity direction (0=right, 1=down, 2=left, 3=up).
-        self.gravityDirection = SLAM_DIRECTION[dir] or "down"
-        self.grounded = true
-    end
+    local dir = direction or 1
+    self.gravityDirection = SLAM_DIRECTION[dir] or "down"
+    local unit = GRAVITY_UNIT[self.gravityDirection]
+    self.vx = unit[1] * self.maxFallSpeed
+    self.vy = unit[2] * self.maxFallSpeed
+    self.slammed = true
+    self.grounded = false
 end
 
 function PlayerHeart:teleport(x, y)
@@ -210,9 +198,7 @@ function PlayerHeart:update(dt)
     -- Get input
     local moveX, moveY = Input:getMovement()
 
-    if self.slamming then
-        self:updateSlam(dt)
-    elseif self.mode == Constants.HEARTMODE_RED then
+    if self.mode == Constants.HEARTMODE_RED then
         self:updateRedMode(dt, moveX, moveY)
     else
         self:updateBlueMode(dt, moveX, moveY)
@@ -233,15 +219,6 @@ function PlayerHeart:updateRedMode(dt, moveX, moveY)
     self.x = self.x + moveX * MOVE_SPEED * dt
     self.y = self.y + moveY * MOVE_SPEED * dt
 end
-
--- Gravity unit vector for a direction (0=right, 90=down, 180=left, 270=up
--- in the original; here just the cardinal unit vectors).
-local GRAVITY_UNIT = {
-    down  = { 0,  1 },
-    up    = { 0, -1 },
-    left  = { -1, 0 },
-    right = { 1,  0 },
-}
 
 -- Sprite rotation per gravity direction. The art's natural orientation points
 -- right (east), so the rotation equals the C2 Angle the gravity maps to and the
@@ -382,6 +359,13 @@ function PlayerHeart:checkGroundCollision()
             self.vx = 0
             self.grounded = true
         end
+    end
+
+    -- A slam resolves the moment the soul reaches the wall it was launched at:
+    -- it pins there and (when SansSlamDamage is on) the battle applies the hit.
+    if self.grounded and self.slammed then
+        self.slammed = false
+        if self.slamDamage then self.pendingSlamDamage = true end
     end
 end
 

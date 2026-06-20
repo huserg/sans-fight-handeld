@@ -3,6 +3,7 @@
 -- stays for a while, then disappears. Direction: 0=E, 1=S, 2=W, 3=N.
 
 local AssetsConfig = require("src.core.assets_config")
+local Audio = require("src.systems.audio")
 
 local BoneStab = {}
 BoneStab.__index = BoneStab
@@ -34,6 +35,11 @@ function BoneStab.new(combatZone, direction, distance, warnTime, stayTime)
     self.dead = false
     self.damage = 1
     self.karma = 1
+    self.stabSoundPlayed = false
+
+    -- Warning phase begins on spawn (BTS Battle.xml:4997-5002)
+    Audio:playSfx("warning")
+
     return self
 end
 
@@ -60,6 +66,13 @@ end
 
 function BoneStab:update(dt)
     self.timer = self.timer + dt
+
+    -- Fire stab SFX exactly once when bones pop out (BTS Battle.xml:5102-5108)
+    if not self.stabSoundPlayed and self.timer >= self.warnTime then
+        Audio:playSfx("boneStab")
+        self.stabSoundPlayed = true
+    end
+
     if self.timer >= self.warnTime + self.stayTime then
         self.dead = true
     end

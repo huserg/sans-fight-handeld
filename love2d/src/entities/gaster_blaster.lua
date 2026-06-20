@@ -66,7 +66,10 @@ local STATE_LEAVE = "leave"
 -- Original constants
 local FIRE_TIME = 0.1                -- hardcoded flash duration before the beam
 local BEAM_LENGTH = 1000            -- beam spans the screen along the angle
-local BEAM_ANCHOR = 70             -- beam centre is this far in front, scaled
+-- Beam centre sits this many pixels in front of the skull (pre-scale). Halved
+-- from 70 when the /2 was removed from beamScale, so the scaled offset
+-- (BEAM_ANCHOR * beamScale) is unchanged across all skull sizes.
+local BEAM_ANCHOR = 35
 local BEAM_BASE = 35               -- target thickness, scaled (35 * scale)
 local SNAP_DIST = 3                 -- ENTER lerp snaps when this close
 
@@ -98,10 +101,10 @@ function GasterBlaster.new(startX, startY, targetX, targetY, angle, size)
         self.scaleX, self.scaleY = 2, 1
     end
 
-    -- Beam scale derives from the skull height, not the size enum:
-    -- scale = skullHeight / nativeHeight / 2.
+    -- Beam scale derives from the skull height, not the size enum.
+    -- BTS Battle.xml:5981 target thickness = 35 * scaleY = BEAM_BASE * beamScale.
     self.skullHeight = FRAME_H * self.scaleY
-    self.beamScale = self.skullHeight / FRAME_H / 2
+    self.beamScale = self.skullHeight / FRAME_H
 
     -- Timers (set via setTiming).
     self.chargeTime = 0
@@ -127,6 +130,9 @@ function GasterBlaster.new(startX, startY, targetX, targetY, angle, size)
 
     -- Blasters fire from outside the box; draw unclipped (battle.lua reads this).
     self.clipToZone = false
+
+    -- Heads and beams must render above the battle UI (BTS: CombatZone z=507 > Buttons z=384).
+    self.foreground = true
 
     self.dead = false
 

@@ -490,8 +490,9 @@ function Battle:drawArena()
     end
     love.graphics.setScissor()
 
+    -- Normal unclipped pass; foreground entities (blasters) draw later, over the UI.
     for _, entity in ipairs(self.entities) do
-        if not entity.clipToZone and entity.draw then
+        if not entity.clipToZone and not entity.foreground and entity.draw then
             entity:draw()
         end
     end
@@ -503,6 +504,15 @@ function Battle:drawArena()
 
     -- Draw Battle UI (bottom bar with buttons and HP)
     self.battleUI:draw(self.game.hp, self.game.maxHp, self.playerHeart.karma)
+
+    -- Foreground pass: blasters render above the UI (BTS CombatZone z=507 > Buttons z=384).
+    -- Scissor is guaranteed clear here; reset it explicitly before this pass.
+    love.graphics.setScissor()
+    for _, entity in ipairs(self.entities) do
+        if entity.foreground and entity.draw then
+            entity:draw()
+        end
+    end
 
     -- Draw Sans flavor text in a bubble above Sans
     if self.sansText and self.sansBubble then

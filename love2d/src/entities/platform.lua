@@ -18,6 +18,10 @@ local function loadSprites()
     sprites.tile = love.graphics.newImage("assets/sprites/platform1.png")
     sprites.tile:setFilter("nearest", "nearest")
     sprites.tileW, sprites.tileH = sprites.tile:getDimensions()
+    -- BTS Platform2: rectangle outline drawn on top of Platform1 body.
+    sprites.outline = love.graphics.newImage("assets/sprites/platform2.png")
+    sprites.outline:setFilter("nearest", "nearest")
+    sprites.outlineW, sprites.outlineH = sprites.outline:getDimensions()
     sprites.loaded = true
 end
 
@@ -92,8 +96,8 @@ function Platform:update(dt)
     end
 end
 
--- Reusable quad for the partial last tile (one per atlas size, cached on the
--- module so we don't allocate a fresh quad every frame).
+-- Reusable quad for the partial last tile of the body (one per atlas size,
+-- cached on the module so we don't allocate a fresh quad every frame).
 local function partialQuad(width)
     if not sprites.partial then
         sprites.partial = love.graphics.newQuad(0, 0, width, sprites.tileH,
@@ -102,6 +106,18 @@ local function partialQuad(width)
         sprites.partial:setViewport(0, 0, width, sprites.tileH)
     end
     return sprites.partial
+end
+
+-- Separate reusable quad for the partial last tile of the outline sprite so
+-- it never aliases the body quad.
+local function partialOutlineQuad(width)
+    if not sprites.partialOutline then
+        sprites.partialOutline = love.graphics.newQuad(0, 0, width, sprites.outlineH,
+            sprites.outline:getDimensions())
+    else
+        sprites.partialOutline:setViewport(0, 0, width, sprites.outlineH)
+    end
+    return sprites.partialOutline
 end
 
 function Platform:draw()
@@ -115,6 +131,7 @@ function Platform:draw()
     local oy = math.floor(self.y + 0.5)
     local total = math.floor(self.width)
 
+    -- Draw body (Platform1) tiles.
     local drawn = 0
     while drawn < total do
         local segment = math.min(tw, total - drawn)
@@ -125,6 +142,21 @@ function Platform:draw()
             love.graphics.draw(sprites.tile, partialQuad(segment), ox + drawn, oy)
         end
         drawn = drawn + tw
+    end
+
+    -- Draw outline overlay (Platform2) at y - 4, matching BTS Battle.xml:2919-2923.
+    -- Uses its own quad cache to avoid sampling the wrong texture.
+    local ow = sprites.outlineW
+    local oyOff = oy - 4
+    drawn = 0
+    while drawn < total do
+        local segment = math.min(ow, total - drawn)
+        if segment >= ow then
+            love.graphics.draw(sprites.outline, ox + drawn, oyOff)
+        else
+            love.graphics.draw(sprites.outline, partialOutlineQuad(segment), ox + drawn, oyOff)
+        end
+        drawn = drawn + ow
     end
 end
 

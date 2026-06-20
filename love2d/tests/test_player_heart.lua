@@ -97,3 +97,66 @@ describe("PlayerHeart slam movement", function()
         assert_true(heart.x < x0, "should slide left along the floor after landing")
     end)
 end)
+
+describe("PlayerHeart blue-mode jump key (BTS HeartJump)", function()
+    -- Helper: ground the heart against a wall for a given gravity direction.
+    -- Runs enough frames so gravity pulls the soul into the wall and grounded=true.
+    local function groundHeart(heart, gravDir)
+        heart:setGravityDirection(gravDir)
+        for _ = 1, 120 do heart:update(1 / 60) end
+        assert_true(heart.grounded, "precondition: heart must be grounded before jump test (gravity=" .. gravDir .. ")")
+    end
+
+    it("gravity UP: pressing 'up' does NOT launch; pressing 'down' (opposite) DOES", function()
+        -- Gravity up -> soul falls toward top wall -> grounded at top.
+        -- The gravity unit vector is {0,-1}, so the jump impulse (- gy * JUMP_STRENGTH)
+        -- pushes vy positive (downward, away from the top wall).
+        local heart = newHeart()
+        heart:setMode(Constants.HEARTMODE_BLUE)
+        groundHeart(heart, "up")
+
+        -- Wrong key: 'up' must not trigger a jump (vy stays at 0 while grounded).
+        fakeInput.pressed = { up = true }
+        heart:update(1 / 60)
+        fakeInput.pressed = {}
+        assert_true(heart.vy >= 0,
+            "pressing 'up' with gravity 'up' must NOT launch (vy should be >= 0, got " .. heart.vy .. ")")
+
+        -- Re-ground the soul after the spurious update.
+        for _ = 1, 30 do heart:update(1 / 60) end
+        assert_true(heart.grounded, "precondition: must re-ground before testing correct key")
+
+        -- Correct key: 'down' (opposite of 'up' gravity) must launch the soul away from
+        -- the top wall. With gy=-1, the impulse is vy += 180, so vy > 0 after the jump.
+        fakeInput.pressed = { down = true }
+        heart:update(1 / 60)
+        fakeInput.pressed = {}
+        assert_true(heart.vy > 0,
+            "pressing 'down' with gravity 'up' must launch the soul away from top wall (vy > 0, got " .. heart.vy .. ")")
+    end)
+
+    it("gravity RIGHT: pressing 'up' does NOT launch; pressing 'left' (opposite) DOES", function()
+        -- Gravity right -> soul falls toward right wall -> grounded at right.
+        local heart = newHeart()
+        heart:setMode(Constants.HEARTMODE_BLUE)
+        groundHeart(heart, "right")
+
+        -- Wrong key: 'up' should not affect the jump axis (vx unchanged, soul stays grounded).
+        fakeInput.pressed = { up = true }
+        heart:update(1 / 60)
+        fakeInput.pressed = {}
+        assert_true(heart.vx >= 0,
+            "pressing 'up' with gravity 'right' must NOT launch along x (vx should be >= 0, got " .. heart.vx .. ")")
+
+        -- Re-ground.
+        for _ = 1, 30 do heart:update(1 / 60) end
+        assert_true(heart.grounded, "precondition: must re-ground before testing correct key")
+
+        -- Correct key: 'left' (opposite of 'right' gravity) should launch (vx < 0 = away from right wall).
+        fakeInput.pressed = { left = true }
+        heart:update(1 / 60)
+        fakeInput.pressed = {}
+        assert_true(heart.vx < 0,
+            "pressing 'left' with gravity 'right' must launch the soul (vx < 0, got " .. heart.vx .. ")")
+    end)
+end)

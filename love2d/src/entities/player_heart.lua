@@ -138,6 +138,10 @@ local GRAVITY_UNIT = {
     right = { 1,  0 },
 }
 
+-- Jump is triggered by the d-pad direction OPPOSITE gravity (BTS HeartJump,
+-- Battle.xml lines 3823-4017). Confirm/Z is menu-only in the original.
+local JUMP_KEY = { down = "up", up = "down", left = "right", right = "left" }
+
 -- Slam direction to the gravity direction it establishes (0=right, 1=down,
 -- 2=left, 3=up). C2 Angle = floor(Param0)*90.
 local SLAM_DIRECTION = { [0] = "right", [1] = "down", [2] = "left", [3] = "up" }
@@ -237,9 +241,11 @@ function PlayerHeart:updateBlueMode(dt, moveX, moveY)
     -- Signed velocity component along the gravity axis (positive = falling)
     local downSpeed = self.vx * gx + self.vy * gy
 
+    -- Jump key is the d-pad direction opposite gravity (BTS HeartJump).
+    local jumpKey = JUMP_KEY[self.gravityDirection] or "up"
+
     -- Jump: ADDITIVE impulse opposite gravity, only when grounded
-    local jumpPressed = Input:justPressed("confirm") or Input:justPressed("up")
-    if self.grounded and jumpPressed then
+    if self.grounded and Input:justPressed(jumpKey) then
         self.vx = self.vx - gx * JUMP_STRENGTH
         self.vy = self.vy - gy * JUMP_STRENGTH
         self.grounded = false
@@ -248,7 +254,7 @@ function PlayerHeart:updateBlueMode(dt, moveX, moveY)
 
     -- Variable jump cut: releasing jump while still rising clamps the
     -- away-from-gravity speed magnitude to JUMP_HOLD_CUTOFF (not a multiply).
-    if Input:justReleased("confirm") or Input:justReleased("up") then
+    if Input:justReleased(jumpKey) then
         if downSpeed < -JUMP_HOLD_CUTOFF then
             -- Currently rising faster than the cutoff: clamp to exactly 30.
             self.vx = self.vx - gx * (downSpeed + JUMP_HOLD_CUTOFF)

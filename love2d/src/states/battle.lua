@@ -200,8 +200,12 @@ function Battle:setBlackScreen(enabled)
     self.blackScreen = enabled
     -- Enabling the black screen clears projectiles from the zone (per the
     -- original behavior); attacks use it to wipe the board between waves.
+    -- BTS Battle.xml:1572-1575 / 1593-1596: music pauses on black, resumes on restore.
     if enabled then
         self:clearEntities()
+        Audio:pauseMusic()
+    else
+        Audio:resumeMusic()
     end
 end
 

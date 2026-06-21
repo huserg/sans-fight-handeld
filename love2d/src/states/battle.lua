@@ -243,7 +243,16 @@ function Battle:onAttackFinished()
             self.sansAsleep = true
             self:setPhase("player_turn")
         else
-            self.turnManager:advance()
+            -- BTS: the attack played each round is selected by HitAttempts, which
+            -- only changes on a FIGHT swing (see turn_manager). The fight must NOT
+            -- progress just because an attack finished, otherwise heal/check spam
+            -- would walk to the final attack. The sole exception is the intro,
+            -- which auto-advances once to the first real attack before any menu.
+            if self.turnManager:shouldAdvanceAfterAttack() then
+                -- Direct advance (not advanceOnFight): no FIGHT swing precedes the
+                -- intro, so progression's only other mover stays in player_turn.
+                self.turnManager:advance()
+            end
             self:setPhase("player_turn")
         end
     end

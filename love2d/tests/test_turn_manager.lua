@@ -41,4 +41,54 @@ describe("TurnManager", function()
         local t = tm:advance()
         assert_true(tm:isIntro(t))
     end)
+
+    -- FIGHT-gated progression (BTS HitAttempts). Progression advances ONLY on a
+    -- FIGHT swing; ACT/ITEM/MERCY leave the index unchanged (same attack replays).
+    it("auto-advances only after the intro attack, never after a real attack", function()
+        local tm = TurnManager.new()
+        tm:advance() -- intro (index 1)
+        assert_true(tm:shouldAdvanceAfterAttack())
+        tm:advance() -- index 2 (first real attack)
+        -- A real attack finishing must NOT auto-advance.
+        assert_eq(tm:shouldAdvanceAfterAttack(), false)
+    end)
+
+    it("advances the index on a FIGHT swing", function()
+        local tm = TurnManager.new()
+        tm:advance() -- intro
+        tm:advance() -- index 2
+        local before = tm:currentTurn()
+        tm:advanceOnFight()
+        assert_eq(tm:currentTurn(), before + 1)
+    end)
+
+    it("does NOT advance when no FIGHT swing occurs (heal/check spam)", function()
+        local tm = TurnManager.new()
+        tm:advance() -- intro
+        tm:advance() -- index 2
+        local idx = tm:currentTurn()
+        -- Simulate many non-FIGHT turns: nothing calls advanceOnFight.
+        for _ = 1, 50 do
+            assert_eq(tm:currentTurn(), idx)        -- never moves
+            assert_eq(tm:shouldAdvanceAfterAttack(), false)
+        end
+        -- The final attack is unreachable without ever FIGHTing.
+        assert_eq(tm:current().attack, "sans_bonegap1")
+        assert_eq(tm:isLastTurn(), false)
+    end)
+
+    it("reaches the final attack only by FIGHTing every turn", function()
+        local tm = TurnManager.new()
+        tm:advance() -- startBattle: intro
+        -- intro finishes -> auto-advance once to the first real attack.
+        if tm:shouldAdvanceAfterAttack() then tm:advance() end
+        local guard = 0
+        while not tm:isLastTurn() do
+            guard = guard + 1
+            assert_true(guard < 100, "progression loop guard")
+            tm:advanceOnFight() -- FIGHT each round
+        end
+        assert_eq(tm:current().attack, "sans_final")
+        assert_true(tm:current().event == "final")
+    end)
 end)

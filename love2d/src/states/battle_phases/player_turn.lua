@@ -250,6 +250,12 @@ function PlayerTurn:doSwing(battle)
         self.isFinalHit     = true
     else
         -- All other turns result in MISS.
+        -- BTS HitAttempts (Battle.xml, DodgeState 3): a completed FIGHT swing is
+        -- the ONLY thing that advances attack progression. Non-FIGHT actions
+        -- (ACT/ITEM/MERCY) leave the index untouched and replay the same attack.
+        if battle.turnManager then
+            battle.turnManager:advanceOnFight()
+        end
         table.insert(self.damageNumbers, DamageNumber.new("MISS", sx, sy - 40))
         self.swingDone      = true
         self.postSwingTimer = POST_SWING_DELAY

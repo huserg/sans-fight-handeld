@@ -37,4 +37,26 @@ function TurnManager:isIntro(turn)
     return turn ~= nil and turn.attack == "sans_intro"
 end
 
+-- BTS progression model (Battle.xml): the attack that plays each round is
+-- selected by SansLegs.HitAttempts, which increments by 1 ONLY inside the FIGHT
+-- swing resolution (DodgeState 3, ~line 7442). ACT / ITEM / MERCY all end their
+-- turn by calling StartAttack WITHOUT touching HitAttempts, so the same attack
+-- replays. Here `index` is the HitAttempts equivalent.
+--
+-- shouldAdvanceAfterAttack: only the intro attack auto-advances to the first
+-- real attack (the intro runs before any menu and has no HitAttempts of its own).
+-- Every later attack is followed by a player menu and must NOT advance on its
+-- own; progression then happens exclusively via advanceOnFight().
+function TurnManager:shouldAdvanceAfterAttack()
+    return self:isIntro(self:current())
+end
+
+-- Advance the progression because the player completed a FIGHT swing.
+-- Mirrors the HitAttempts +1 in the BTS DodgeState 3 block. No-op once on the
+-- last turn so the finishing menu (sansAsleep) stays on sans_final.
+function TurnManager:advanceOnFight()
+    if self:isLastTurn() then return nil end
+    return self:advance()
+end
+
 return TurnManager

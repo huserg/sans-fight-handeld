@@ -43,10 +43,14 @@ end
 -- turn by calling StartAttack WITHOUT touching HitAttempts, so the same attack
 -- replays. Here `index` is the HitAttempts equivalent.
 --
--- shouldAdvanceAfterAttack: only the intro attack auto-advances to the first
--- real attack (the intro runs before any menu and has no HitAttempts of its own).
--- Every later attack is followed by a player menu and must NOT advance on its
--- own; progression then happens exclusively via advanceOnFight().
+-- shouldAdvanceAfterAttack: reports whether the current turn is the intro, the
+-- single turn that advances to the first real attack (sans_bonegap1) without a
+-- preceding player menu. Every later attack is followed by a player menu and must
+-- NOT advance on its own; progression then happens exclusively via advanceOnFight().
+--
+-- The intro advance is driven by the battle through the "here we go." confirm gate
+-- (Battle:startFirstRealAttack), which advances exactly once and plays bonegap1
+-- before opening the first menu. This predicate documents/guards that contract.
 function TurnManager:shouldAdvanceAfterAttack()
     return self:isIntro(self:current())
 end

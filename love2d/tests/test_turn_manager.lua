@@ -44,13 +44,32 @@ describe("TurnManager", function()
 
     -- FIGHT-gated progression (BTS HitAttempts). Progression advances ONLY on a
     -- FIGHT swing; ACT/ITEM/MERCY leave the index unchanged (same attack replays).
-    it("auto-advances only after the intro attack, never after a real attack", function()
+    it("flags the intro as the only auto-advancing turn, never a real attack", function()
         local tm = TurnManager.new()
         tm:advance() -- intro (index 1)
         assert_true(tm:shouldAdvanceAfterAttack())
         tm:advance() -- index 2 (first real attack)
         -- A real attack finishing must NOT auto-advance.
         assert_eq(tm:shouldAdvanceAfterAttack(), false)
+    end)
+
+    -- Off-by-one regression (Package I): the intro flows into sans_bonegap1 as
+    -- the FIRST real attack, played before any menu. Previously a double advance
+    -- (auto-advance to bonegap1 + the first FIGHT swing) skipped bonegap1 and
+    -- played sans_bluebone first. The corrected flow advances exactly once at the
+    -- "here we go." gate, so bonegap1 is the first real attack reached.
+    it("plays sans_bonegap1 as the first real attack (no skip to bluebone)", function()
+        local tm = TurnManager.new()
+        tm:advance() -- startBattle -> intro (index 1)
+        assert_eq(tm:current().attack, "sans_intro")
+        -- "here we go." gate advances exactly once into the first real attack.
+        tm:advance()
+        assert_eq(tm:current().attack, "sans_bonegap1")
+        -- bonegap1 plays and opens the menu WITHOUT any further advance.
+        assert_eq(tm:current().attack, "sans_bonegap1")
+        -- The first FIGHT swing (after bonegap1) is what advances to bluebone.
+        tm:advanceOnFight()
+        assert_eq(tm:current().attack, "sans_bluebone")
     end)
 
     it("advances the index on a FIGHT swing", function()

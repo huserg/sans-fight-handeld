@@ -116,6 +116,12 @@ function Battle:enter(game)
     -- Reset heart visibility flag
     self.hideHeart = false
 
+    -- Intro confirm-gate state ("ready?" / "here we go."), set by startBattle /
+    -- onAttackFinished. Cleared here so a re-entered battle can't run a stale
+    -- callback from a previous session before startBattle reassigns it.
+    self.introPrompt    = nil
+    self.introOnConfirm = nil
+
     -- Item inventory: one set per fight, shared across all turns.
     self.items = {
         { name = "Butterscotch Pie", heal = 99, used = false },
@@ -141,6 +147,7 @@ function Battle:enter(game)
         player_turn     = require("src.states.battle_phases.player_turn"),
         action_resolve  = require("src.states.battle_phases.action_resolve"),
         sans_dialogue   = require("src.states.battle_phases.sans_dialogue"),
+        intro_confirm   = require("src.states.battle_phases.intro_confirm"),
         ending_dunked   = require("src.states.battle_phases.ending_dunked"),
         ending_victory  = require("src.states.battle_phases.ending_victory"),
     }
@@ -160,15 +167,16 @@ function Battle:startBattle()
         -- Reset the flag that guards the finishing player turn (post-sans_final).
         self.sansAsleep = false
 
-        -- Music starts only after the intro attack finishes (see onAttackFinished),
-        -- mirroring the original where megalovania kicks in once the intro plays out.
+        -- Music starts only after the player confirms "here we go." (see the
+        -- here-we-go gate below), mirroring Undertale/BTS where megalovania kicks
+        -- in once the player commits to the fight.
         self.musicStarted = false
 
-        -- Load the intro attack.
-        if not self.sequencer:loadAttack("sans_intro") then
-            self.useTestSpawner = true
-        end
-        self:setPhase("attack")
+        -- Faithful intro: Sans says "ready?" and the player must confirm to
+        -- begin. Only on confirm does the intro attack run.
+        self.introPrompt    = "ready?"
+        self.introOnConfirm = function(battle) battle:startIntroAttack() end
+        self:setPhase("intro_confirm")
 
     elseif mode == Constants.MODE_ENDLESS then
         self:startEndlessMode()
@@ -178,6 +186,30 @@ function Battle:startBattle()
         self:loadSingleAttack(self.game.singleAttack)
         self:setPhase("attack")
     end
+end
+
+-- Run the intro attack (sans_intro) after the player confirmed "ready?".
+function Battle:startIntroAttack()
+    if not self.sequencer:loadAttack("sans_intro") then
+        self.useTestSpawner = true
+    end
+    self:setPhase("attack")
+end
+
+-- Begin the real fight after the player confirmed "here we go.": start the music
+-- (once), advance the intro to the first real attack (sans_bonegap1) and play it
+-- with its narrator line. Subsequent attacks are FIGHT-gated via player_turn.
+function Battle:startFirstRealAttack()
+    if not self.musicStarted then
+        Audio:playMusic("megalovania", true)
+        self.musicStarted = true
+    end
+    -- Advance intro -> first real attack (sans_bonegap1). Route through
+    -- onPlayerActionDone so the "sins crawling" narrator line shows (via
+    -- sans_dialogue, provided that turn carries a non-empty dialogue) before the
+    -- attack loads and plays.
+    self.turnManager:advance()
+    self:onPlayerActionDone()
 end
 
 function Battle:loadSingleAttack(attackName)
@@ -231,10 +263,14 @@ function Battle:onAttackFinished()
         self.game:setState("menu")
 
     elseif mode == Constants.MODE_NORMAL or mode == Constants.MODE_PRACTICE then
-        -- Start megalovania once, when the intro attack (turn 1) has just finished.
-        if not self.musicStarted and self.turnManager:isIntro(self.turnManager:current()) then
-            Audio:playMusic("megalovania", true)
-            self.musicStarted = true
+        -- The intro attack has just finished: Sans says "here we go." and the
+        -- player must confirm before the real fight (and the music) begins. Only
+        -- on that confirm does megalovania start and the first real attack play.
+        if self.turnManager:isIntro(self.turnManager:current()) then
+            self.introPrompt    = "here we go."
+            self.introOnConfirm = function(battle) battle:startFirstRealAttack() end
+            self:setPhase("intro_confirm")
+            return
         end
 
         if self.turnManager:isLastTurn() then
@@ -246,13 +282,9 @@ function Battle:onAttackFinished()
             -- BTS: the attack played each round is selected by HitAttempts, which
             -- only changes on a FIGHT swing (see turn_manager). The fight must NOT
             -- progress just because an attack finished, otherwise heal/check spam
-            -- would walk to the final attack. The sole exception is the intro,
-            -- which auto-advances once to the first real attack before any menu.
-            if self.turnManager:shouldAdvanceAfterAttack() then
-                -- Direct advance (not advanceOnFight): no FIGHT swing precedes the
-                -- intro, so progression's only other mover stays in player_turn.
-                self.turnManager:advance()
-            end
+            -- would walk to the final attack. The intro no longer auto-advances
+            -- here: the "here we go." gate plays sans_bonegap1 directly, so every
+            -- attack that reaches this branch opens the player menu unchanged.
             self:setPhase("player_turn")
         end
     end

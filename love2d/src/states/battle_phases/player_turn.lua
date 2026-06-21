@@ -9,6 +9,15 @@ local Audio       = require("src.systems.audio")
 local BattleMenu  = require("src.ui.battle_menu")
 local DamageNumber = require("src.ui.damage_number")
 local Fonts       = require("src.ui.fonts")
+local MenuBones   = require("src.systems.menu_bones")
+
+-- Soul-as-cursor position at each action button. In BTS the PlayerHeart snaps to
+-- the selected button's "Heart" image point (Battle.xml MenuState positioning).
+-- BUTTON_X mirrors battle_ui; the heart sits near the button's left text, the
+-- spot the menu bones target.
+local BUTTON_X         = { 32, 184, 344, 496 }
+local SOUL_BUTTON_DX   = 18    -- inset from button left to the heart point
+local SOUL_BUTTON_Y    = 454   -- vertical center of the button row (432 + ~22)
 
 -- Wide zone bounds matching the dialogue-box area (same as C2 original).
 local WIDE_X1, WIDE_Y1, WIDE_X2, WIDE_Y2 = 33, 251, 608, 391
@@ -32,8 +41,17 @@ function PlayerTurn:enter(battle)
     -- Widen the combat zone instantly.
     battle.combatZone:setSize(WIDE_X1, WIDE_Y1, WIDE_X2, WIDE_Y2)
 
-    -- Hide the heart during the menu phase.
-    battle.hideHeart = true
+    -- Menu bones (BTS MenuBones): spawn per the H1 progression index. When active,
+    -- the soul becomes the menu cursor at the selected button so the bones can hit
+    -- it (faithful to BTS, where PlayerHeart snaps to the button's heart point).
+    self.menuBones = self.menuBones or MenuBones.new()
+    local index = battle.turnManager and battle.turnManager:currentTurn() or 0
+    self.menuBones:configure(index)
+    self.soulIsCursor = self.menuBones:isActive()
+
+    -- Hide the heart during the menu phase, unless the soul acts as the menu
+    -- cursor for menu bones to threaten.
+    battle.hideHeart = not self.soulIsCursor
 
     -- Clear any leftover in-attack Sans flavor text so it can't bleed into the menu
     battle.sansText = nil
@@ -46,6 +64,11 @@ function PlayerTurn:enter(battle)
     -- Sync the button highlight on entry.
     if battle.battleUI.setSelectedButton then
         battle.battleUI:setSelectedButton(self.menu.selected)
+    end
+
+    -- Position the soul cursor at the selected button if it is in play.
+    if self.soulIsCursor then
+        self:positionSoulAtButton(battle, self.menu.selected)
     end
 
     -- Target-bar state.
@@ -95,6 +118,8 @@ local DEFAULT_X1, DEFAULT_Y1, DEFAULT_X2, DEFAULT_Y2 = 33, 251, 608, 391
 function PlayerTurn:exit(battle)
     battle.hideHeart = false
     battle.combatZone:setSize(DEFAULT_X1, DEFAULT_Y1, DEFAULT_X2, DEFAULT_Y2)
+    -- BTS MenuBonesOff: clear menu bones when the turn ends / an attack starts.
+    if self.menuBones then self.menuBones:clear() end
 end
 
 -- ---------------------------------------------------------------------------
@@ -114,6 +139,23 @@ function PlayerTurn:update(dt, battle)
     -- Update combat zone animation (if any) and Sans idle.
     battle.combatZone:update(dt)
     battle.sans:update(dt)
+
+    -- Menu bones: update geometry and apply contact damage to the soul cursor.
+    -- Runs every frame the menu is up (including the target-bar phase), matching
+    -- BTS where the menu bones persist until StartAttack/MenuBonesOff.
+    if self.menuBones and self.menuBones:isActive() then
+        self.menuBones:update(dt)
+        battle.battleClock = (battle.battleClock or 0) + dt
+        battle.karma.hp = battle.game.hp
+        local hit = self.menuBones:checkCollision(
+            battle.playerHeart, battle.karma,
+            battle.battleClock, battle.lastDamageTime or -1)
+        if hit then battle.lastDamageTime = battle.battleClock end
+        battle.karma:update(dt)
+        battle.game.hp = battle.karma.hp
+        battle.playerHeart.karma = battle.karma.kr
+        battle:checkGameOver()
+    end
 
     -- Update damage numbers.
     for i = #self.damageNumbers, 1, -1 do
@@ -205,6 +247,18 @@ function PlayerTurn:syncButtonHighlight(battle)
     if battle.battleUI.setSelectedButton then
         battle.battleUI:setSelectedButton(self.menu.selected)
     end
+    -- Move the soul cursor to the newly selected button (BTS soul-as-cursor).
+    if self.soulIsCursor then
+        self:positionSoulAtButton(battle, self.menu.selected)
+    end
+end
+
+-- Snap the soul to a button's heart point, the BTS menu-cursor position. The
+-- soul is shown (hideHeart cleared) so the menu bones can collide with it.
+function PlayerTurn:positionSoulAtButton(battle, index)
+    local bx = BUTTON_X[index]
+    if not bx or not battle.playerHeart then return end
+    battle.playerHeart:teleport(bx + SOUL_BUTTON_DX, SOUL_BUTTON_Y)
 end
 
 -- Dispatch a confirmed leaf action.
@@ -297,6 +351,11 @@ function PlayerTurn:draw(battle)
             0, 1.5, 1.5,
             sw / 2, sh / 2
         )
+    end
+
+    -- Menu bones over the menu/UI (bottom bones overlay the button row).
+    if self.menuBones and self.menuBones:isActive() then
+        self.menuBones:draw()
     end
 
     -- Damage numbers.

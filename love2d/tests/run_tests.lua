@@ -14,6 +14,7 @@ local suites = {
     "tests.test_bone_color",
     "tests.test_player_heart",
     "tests.test_offscreen_culling",
+    "tests.test_menu_bones",
 }
 
 local passed, failed = 0, 0

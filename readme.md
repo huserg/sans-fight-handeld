@@ -22,11 +22,11 @@ port will crash at launch on any device that doesn't already have the runtime.
 
 ### Install (recommended: PortMaster autoinstall)
 
-1. Copy `dist/release/sansfight-port-v2.1.1.zip` into PortMaster's **autoinstall** folder
+1. Copy `dist/release/sansfight-port-v2.3.0.zip` into PortMaster's **autoinstall** folder
    on the device (Knulli/Batocera): `/userdata/system/.local/share/PortMaster/autoinstall/`
    (create it if missing). Use the network share or:
    ```bash
-   scp dist/release/sansfight-port-v2.1.1.zip \
+   scp dist/release/sansfight-port-v2.3.0.zip \
      root@<device-ip>:/userdata/system/.local/share/PortMaster/autoinstall/
    #   default SSH password: linux
    ```
@@ -37,10 +37,10 @@ port will crash at launch on any device that doesn't already have the runtime.
 ### Install (manual — only if the love_11.5 runtime is already present)
 
 ```bash
-scp dist/release/sansfight-port-v2.1.1.zip root@<device-ip>:/userdata/roms/ports/
+scp dist/release/sansfight-port-v2.3.0.zip root@<device-ip>:/userdata/roms/ports/
 ssh root@<device-ip>           # default SSH password: linux
 cd /userdata/roms/ports
-unzip -o sansfight-port-v2.1.1.zip && rm sansfight-port-v2.1.1.zip
+unzip -o sansfight-port-v2.3.0.zip && rm sansfight-port-v2.3.0.zip
 # REQUIRED: make the launch scripts executable (a manual/network-share copy
 # strips the execute bit, and then EmulationStation can't run the port).
 chmod +x "Sans Fight.sh" sansfight/launch.sh

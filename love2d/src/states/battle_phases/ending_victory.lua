@@ -1,31 +1,34 @@
 -- Ending: victory.
--- Sans takes the final hit, a victory dialogue plays, then the game returns
--- to the menu.  All mutable state is (re-)initialised in enter().
+-- The finishing FIGHT has connected on the asleep Sans. A big damage number
+-- pops over him, then Sans speaks his final line and the game returns to menu.
+--
+-- BTS reference (Event sheets/Battle.xml):
+--   * 1405-1417: at sans_final's end Sans is already in the Tired pose / Tired2
+--     head, all audio stopped, and he has said "huff... puff..." (shown during
+--     the finishing menu in battle.lua / player_turn.lua).
+--   * 1474-1486 (Win1): after that line is dismissed Sans says
+--     "alright, i guess you win." (callback Win2).
+--   * 1487-1498 (Win2): the game goes to the MainMenu layout.
+--
+-- This phase covers the Win1 -> Win2 -> menu beats. The line is Sans-spoken, so
+-- it uses the Sans speech bubble (consistent with sans_dialogue's "sans" speaker),
+-- not the white narrator box.
 
 local Input        = require("src.systems.input")
 local Audio        = require("src.systems.audio")
 local Dialogue     = require("src.ui.dialogue")
 local DamageNumber = require("src.ui.damage_number")
 
--- Dialogue anchor placed in the wide zone (same as action_resolve / ending_dunked).
-local WIDE_X1, WIDE_Y1, WIDE_X2, WIDE_Y2 = 33, 251, 608, 391
-local DLG_X = (WIDE_X1 + WIDE_X2) / 2
-local DLG_Y = WIDE_Y2 - 6
+-- Speech-bubble anchor above Sans's head (same offset sans_dialogue uses).
+local BUBBLE_Y_OFFSET = -90
 
 -- Damage shown over Sans on the killing blow.
 local VICTORY_DAMAGE = "9999"
 
--- Lines played after the hit.
-local VICTORY_LINES = {
-    "* ...",
-    "* heh.",
-    "* you know what's funny?",
-    "* i always knew you could do it.",
-    "* so, take care of yourself.",
-    "* ok?",
-}
+-- Sans's final BTS line (Battle.xml:1483). Two lines, anchored above his head.
+local VICTORY_LINE = "alright, i guess\nyou win."
 
--- Brief pause (seconds) between the hit and the first dialogue line.
+-- Brief pause (seconds) between the hit landing and the final line.
 local HIT_PAUSE = 0.8
 
 local EndingVictory = {}
@@ -36,9 +39,20 @@ local EndingVictory = {}
 
 function EndingVictory:enter(battle)
     battle.hideHeart = true
-    battle.combatZone:setSize(WIDE_X1, WIDE_Y1, WIDE_X2, WIDE_Y2)
 
-    Audio:stopMusic()
+    -- Music was already stopped at the end of sans_final (battle.lua last-turn
+    -- branch); no need to stop it again here.
+
+    -- Keep Sans in the tired/asleep pose he took at the end of sans_final.
+    if battle.sans then
+        battle.sans:setAnimation("Tired")
+        battle.sans:setHead("Tired2")
+    end
+
+    -- The finishing menu's "huff... puff..." bubble has served its purpose;
+    -- clear it so only the victory line shows.
+    battle.sansText = nil
+    if battle.sansBubble then battle.sansBubble:hide() end
 
     -- Spawn the big damage number over Sans.
     local sx, sy = battle.sans.x, battle.sans.y
@@ -47,28 +61,16 @@ function EndingVictory:enter(battle)
     -- Play the hit SFX.
     Audio:playSfx("playerFight")
 
-    self.lineIndex  = 0
-    self.dlg        = Dialogue.new()
-    self.hitPause   = HIT_PAUSE
+    self.dlg             = Dialogue.new()
+    self.hitPause        = HIT_PAUSE
     self.dialoguePending = true
+    self.done            = false
 end
 
 function EndingVictory:exit(battle)
     battle.hideHeart = false
     self.dlg = nil
     self.damageNumbers = {}
-end
-
-function EndingVictory:nextLine()
-    self.lineIndex = self.lineIndex + 1
-    local line = VICTORY_LINES[self.lineIndex]
-    if line then
-        self.dlg:show(line, DLG_X, DLG_Y, "white")
-    else
-        -- All lines done: return to menu.
-        self.dlg = nil
-        self.done = true
-    end
 end
 
 -- ---------------------------------------------------------------------------
@@ -87,12 +89,12 @@ function EndingVictory:update(dt, battle)
         end
     end
 
-    -- Hit pause before dialogue begins.
+    -- Hit pause before the final line appears.
     if self.dialoguePending then
         self.hitPause = self.hitPause - dt
         if self.hitPause <= 0 then
             self.dialoguePending = false
-            self:nextLine()
+            self.dlg:show(VICTORY_LINE, battle.sans.x, battle.sans.y + BUBBLE_Y_OFFSET, "white")
         end
         return
     end
@@ -111,7 +113,8 @@ function EndingVictory:update(dt, battle)
             self.dlg:skip()
         else
             self.dlg:skip()
-            self:nextLine()
+            self.dlg  = nil
+            self.done = true
         end
     end
 end

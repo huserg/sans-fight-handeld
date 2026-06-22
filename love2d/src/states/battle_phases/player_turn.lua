@@ -53,9 +53,13 @@ function PlayerTurn:enter(battle)
     -- cursor for menu bones to threaten.
     battle.hideHeart = not self.soulIsCursor
 
-    -- Clear any leftover in-attack Sans flavor text so it can't bleed into the menu
-    battle.sansText = nil
-    if battle.sansBubble then battle.sansBubble:hide() end
+    -- Clear any leftover in-attack Sans flavor text so it can't bleed into the menu.
+    -- Exception: on the finishing (asleep) turn, keep Sans's "huff... puff..." line
+    -- visible through the menu, matching BTS (Battle.xml:1414-1417).
+    if not battle.sansAsleep then
+        battle.sansText = nil
+        if battle.sansBubble then battle.sansBubble:hide() end
+    end
 
     -- Fresh menu each turn so cursor always starts at FIGHT.
     -- Pass the battle-level items table so used state persists across turns.

@@ -276,7 +276,16 @@ function Battle:onAttackFinished()
         if self.turnManager:isLastTurn() then
             -- sans_final has just finished; mark Sans as asleep so the
             -- finishing player turn lets FIGHT connect.
+            -- BTS Battle.xml:1405-1417: at the end of sans_final Sans switches to
+            -- the Tired pose / Tired2 head, all audio stops, and he says
+            -- "huff... puff..." before the finishing FIGHT lands.
             self.sansAsleep = true
+            Audio:stopMusic()
+            if self.sans then
+                self.sans:setAnimation("Tired")
+                self.sans:setHead("Tired2")
+            end
+            self:showSansText("huff... puff...")
             self:setPhase("player_turn")
         else
             -- BTS: the attack played each round is selected by HitAttempts, which

@@ -2,6 +2,48 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.3.0] - 2026-06-22
+
+### Fidelity overhaul (tester round 2)
+
+Each change is grounded in the Bad Time Simulator Construct 2 source
+(`Event sheets/Battle.xml`); attack CSVs are unchanged (the fixes are all at the
+interpreter / entity / render layer). Plan in
+`docs/superpowers/plans/2026-06-18-fidelity-tester-r2.md`.
+
+- **Attack lifecycle / the "loop" bug (A):** bones and platforms are now culled at
+  the layout edge per travel direction (640x480) instead of a too-tight box that
+  killed wide `*Repeat` walls at spawn; `EndAttack` no longer wipes in-flight
+  projectiles (cleared when the next attack loads). Fixes the truncated/abrupt
+  streams across bonegap/boneslide/platforms/platformblaster, platforms1/2 timing,
+  and the empty sans_final side-scroller.
+- **Gravity-relative jump (B):** in blue mode the jump (and variable-jump cut) now
+  triggers on the d-pad direction opposite gravity, not a hardcoded up/confirm.
+- **Bone-stab SFX (C):** the warning and stab sounds play from the BoneStab entity
+  (sans_intro and others were silent).
+- **Music on black screen (D):** megalovania pauses during BlackScreen frames and
+  resumes after (sans_multi / sans_final gaps).
+- **Platform texture (E):** the Platform2 outline overlay is drawn over the body,
+  matching the original two-sprite platform.
+- **Gaster blasters (F):** full beam thickness (the beam was half-height, making
+  platformblaster dodgeable from the ground); blaster heads and beams render in the
+  foreground over the battle UI (BTS CombatZone layer above the Buttons layer).
+- **Intro zone + bones (G):** the combat-zone border is drawn with the red border
+  sprite (it was wrongly hardcoded white); sine-bone intro geometry verified faithful.
+- **FIGHT-gated progression (H):** the attack sequence advances only on a FIGHT
+  swing; healing/checking no longer walks the fight to the final attack.
+- **Player-turn menu bones (H):** bones attack the soul at the menu cursor
+  positions (top-left FIGHT cursor, then the action-button row), gated by the
+  HitAttempts progression as in the original.
+- **Intro flow (I):** Sans says "ready?" (confirm to start) and "here we go."
+  (confirm after the intro) before the music starts; the first real attack
+  (sans_bonegap1, "sins crawling") now plays instead of being skipped.
+- **Dialogue attribution (J):** narrator "* ..." lines render as the white
+  combat-zone text box; only Sans-spoken lines use the speech bubble.
+- **Final ending (K):** sans_final ends with the faithful beats - Sans tired,
+  music stops, "huff... puff...", the finishing hit, "alright, i guess you win.",
+  then back to the menu (replacing an out-of-context invented monologue).
+
 ## [2.2.1] - 2026-06-18
 
 ### Fixed

@@ -2,6 +2,80 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.4.0] - 2026-08-15
+
+### Fixed — Sans presentation
+
+- **Dodge:** a FIGHT swing now makes Sans slide aside and back (BTS SansLegs
+  DodgeState: 320->220 over 0.4s sine, 1.1s hold, 0.4s cosine return, degrees);
+  the dodge MISS appears mid-dodge at (272,50) with a 1.5s timeout and the next
+  attack starts once he is back (1.9s swing timeline).
+- **Body poses:** SansBody poses are now the original per-frame animations
+  (HandDown/HandUp/HandRight/HandLeft, played once at 15 fps holding the last
+  frame) with the skull pinned to each frame's "Head" image point — including
+  the per-frame head bob on the hand poses. The resting idle gets the original
+  head micro-sway (-sin(720*t/1.2)*0.4). Frames ship in assets/sprites/sansbody/.
+- **Strike slash:** the 6 frames now pivot around their C2 hotspots instead of
+  being centered, so the slash sweeps like the original.
+- **Bone tints:** exact original colors (blue 7.84/66.27/100, orange
+  100/62.74/25.09 — Battle.xml Attack9Patch Tint).
+
+### Build
+
+- `scripts/build.sh port [version]` assembles the PortMaster port zip
+  (dist/release/sansfight-port-v<V>.zip) from love2d/ + portmaster/; the port
+  skeleton (Sans Fight.sh, port.json, sansfight.gptk) now lives in portmaster/.
+
+### Fixed — UI / menu fidelity overhaul
+
+All grounded in the C2 source (`Event sheets/Battle.xml`, `Layouts/BattleScreen.xml`,
+caproj); full audit in `docs/comparison/UI-CHECK-2026-08-14.md`.
+
+- **FIGHT flow:** enemy list ("* Sans") precedes the target board; the Target
+  renders at its native 548x117 centered at (320,320); the choice bar (14x128,
+  frame 1 of its sheet) sweeps ONCE at 360 px/s from a random side — letting it
+  pass is an automatic MISS that starts the attack without advancing
+  progression. On a swing the bar blinks (2-frame anim) and the 6-frame Strike
+  slash plays at (320,128) scale 1.5. MISS is a static grey (75%) DamageFont at
+  (272,76) with a 1s timeout that persists into the attack.
+- **Box text:** narrator flavor, ACT-Check and item messages render as plain
+  white DefaultFont scale-2 text at (48,272) with the 1/30s typewriter — no
+  speech bubble. Flavor text now types out during the player menu (BTS
+  MenuBattle InfoText) instead of a modal step before the attack; Sans-spoken
+  lines keep the bubble.
+- **Menus:** the soul is the menu cursor everywhere — on the selected button's
+  heart point (+16,+21) and on sub-menu entries (+8,+12), drawn above the UI
+  and always red in menus; MenuBoneLeft can now actually hit it. Sub-menus use
+  the original 2x2 grid (64/320 x 272/304), "* <label>", DefaultFont scale 2.
+  Inventory is the original 8 items (Pie, I.Noodles, Steak, 5x L. Hero; short
+  names, full names in the eat message with the DB heal value), paged 4 per
+  page with the "PAGE n" label at (384,336); items are deleted when eaten.
+  Spare consumes the turn silently (dunked ending at the spare offer kept);
+  the invented "Flee" option is gone. Button highlights reset during attacks;
+  menu navigation SFX plays again (menuCursor key casing).
+- **HUD:** original metrics — "CHARA LV19" BattleFont scale 3 at (32,402), HP
+  and KR label sprites at (224/377,406), 110x21 bar at (256,400) whose yellow
+  fill shows raw HP with the purple KR segment overlaying the doomed portion,
+  and the readout at (416,400) shows raw HP zero-padded, magenta while KR>0.
+  Buttons use their real 110x42 frames; combat-zone resize speed back to 480.
+- **Sans:** body frames anchor by their C2 bottom hotspot (feet at y=224) and
+  the skull pins to the current frame's "Head" image point, fixing the
+  detached/offset head in HandUp/HandRight/HandLeft poses; sweat follows the
+  skull.
+
+### Fixed
+
+- **BoneStab rise animation (sans_intro and bonestab attacks):** the stab wall is
+  now a tiled NinePatch sized `zone width x Distance+8` that slides out of the
+  border at `Distance*10` px/s, stays, then retracts, with the hitbox following
+  the moving body — matching `Event sheets/Battle.xml` (BoneStabV/H creation and
+  tween). Previously a single 24px row of tiles was drawn statically while an
+  invisible full-depth hitbox appeared instantly, so the intro bones never rose
+  to their 54px height. The warning is now the tiled overlay strip inset 8px
+  from the zone edge (original BoneStabWarn sizing) instead of edge markers.
+  Bone stabs also deal their original KR 6 (was 1). Covered by
+  `tests/test_bone_stab.lua`.
+
 ## [2.3.0] - 2026-06-22
 
 ### Fidelity overhaul (tester round 2)

@@ -28,6 +28,14 @@ function TurnManager:current()
     return script[self.index]
 end
 
+-- The turn that plays next if the player completes a FIGHT swing. During the
+-- player menu, `current()` is the attack that just played (and replays on any
+-- non-FIGHT action); the box flavor text shown in that menu belongs to the
+-- upcoming turn, matching the BTS InfoText-per-HitAttempts model.
+function TurnManager:peekNext()
+    return script[self.index + 1]
+end
+
 function TurnManager:isLastTurn()
     return self.index >= #script
 end

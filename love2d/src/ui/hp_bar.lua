@@ -1,104 +1,77 @@
--- HP Bar UI Component
--- Displays player health with Undertale-style bar
+-- HP/KR HUD cluster (labels, bar, readout) at the original BattleScreen
+-- positions: HP label sprite bottom-left at (224,416), bar background 110x21
+-- at (256,400), KR label bottom-right at (400,416), HP text (BattleFont
+-- scale 3) at (416,400). Bar widths and text follow Battle.xml:8460-8552:
+-- yellow = bg * HP/MaxHP (raw HP), purple overlays the doomed KR segment,
+-- text shows raw HP zero-padded and turns magenta while KR > 0.
 
 local Fonts = require("src.ui.fonts")
 
 local HpBar = {}
 HpBar.__index = HpBar
 
--- Default layout constants (standalone / test_hp usage)
-local DEFAULT_BAR_X = 30
-local DEFAULT_BAR_Y = 400
--- Original HUD: HPBackground width = floor(MaxHP * 1.2) = 110 at MaxHP 92,
--- "KR" label persistent before the value, value zero-padded to 2 digits.
-local BAR_WIDTH = 110
-local BAR_HEIGHT = 21
-local BAR_INNER_OFFSET = 2
-local LABEL_OFFSET_X = -2
-local KR_OFFSET_X = 150
-local VALUE_OFFSET_X = 180
+local LABEL_HP_X, LABEL_HP_Y = 224, 406   -- 23x10 sprite, bottom edge at 416
+local LABEL_KR_X, LABEL_KR_Y = 377, 406   -- right edge at 400
+local BAR_X, BAR_Y = 256, 400
+local BAR_WIDTH, BAR_HEIGHT = 110, 21     -- floor(MaxHP * 1.2) at MaxHP 92
+local TEXT_X, TEXT_Y = 416, 400
+local TEXT_SCALE = 3
 
--- Optional x/y override so callers (e.g. battle_ui) can position the bar
--- at a custom location without duplicating drawing logic.
-function HpBar.new(x, y)
+local function loadSprite(path)
+    local img = love.graphics.newImage(path)
+    img:setFilter("nearest", "nearest")
+    return img
+end
+
+function HpBar.new()
     local self = setmetatable({}, HpBar)
-
-    self.barX = x or DEFAULT_BAR_X
-    self.barY = y or DEFAULT_BAR_Y
-    self.displayHp = 0
-    self.displayKarma = 0
-
+    self.labelHp    = loadSprite("assets/sprites/hp-sheet0.png")
+    self.labelKr    = loadSprite("assets/sprites/kr-sheet0.png")
+    self.background = loadSprite("assets/sprites/hpbackground.png")
+    self.barYellow  = loadSprite("assets/sprites/hpbar.png")
+    self.barPurple  = loadSprite("assets/sprites/krbar.png")
     return self
 end
 
+-- Kept for API compatibility with callers; the original bar has no smoothing
+-- (widths are set directly every tick).
 function HpBar:update(dt, currentHp, maxHp, karma)
-    -- Smooth HP display
-    local targetHp = currentHp - karma
-    if self.displayHp < targetHp then
-        self.displayHp = math.min(self.displayHp + 100 * dt, targetHp)
-    elseif self.displayHp > targetHp then
-        self.displayHp = math.max(self.displayHp - 200 * dt, targetHp)
-    end
+end
 
-    self.displayKarma = karma
+-- Stretch a (solid-color) sprite over a rect.
+local function drawStretched(img, x, y, w, h)
+    if w <= 0 or h <= 0 then return end
+    local iw, ih = img:getDimensions()
+    love.graphics.draw(img, x, y, 0, w / iw, h / ih)
 end
 
 function HpBar:draw(currentHp, maxHp, karma)
-    karma = karma or 0
+    karma = math.max(0, karma or 0)
+    local hp = math.max(0, currentHp)
 
-    local bx = self.barX
-    local by = self.barY
-
-    -- Draw "HP" label
     love.graphics.setColor(1, 1, 1)
-    Fonts.battle:setScale(2)
-    Fonts.battle:draw("HP", bx + LABEL_OFFSET_X, by + 5, "left")
+    love.graphics.draw(self.labelHp, LABEL_HP_X, LABEL_HP_Y)
+    love.graphics.draw(self.labelKr, LABEL_KR_X, LABEL_KR_Y)
 
-    -- Draw bar background (dark red = missing HP)
-    love.graphics.setColor(0.5, 0, 0)
-    love.graphics.rectangle("fill",
-        bx + 20,
-        by + BAR_INNER_OFFSET,
-        BAR_WIDTH,
-        BAR_HEIGHT - BAR_INNER_OFFSET * 2
-    )
-
-    -- Calculate bar widths
-    local hpRatio = math.max(0, currentHp - karma) / maxHp
-    local karmaRatio = karma / maxHp
-    local yellowWidth = BAR_WIDTH * hpRatio
-    local purpleWidth = BAR_WIDTH * karmaRatio
-
-    -- Draw yellow HP segment
-    love.graphics.setColor(1, 1, 0)
-    love.graphics.rectangle("fill",
-        bx + 20,
-        by + BAR_INNER_OFFSET,
-        yellowWidth,
-        BAR_HEIGHT - BAR_INNER_OFFSET * 2
-    )
-
-    -- Draw purple karma segment immediately right of yellow
+    -- Background (missing HP), yellow raw-HP fill, purple doomed KR segment.
+    drawStretched(self.background, BAR_X, BAR_Y, BAR_WIDTH, BAR_HEIGHT)
+    drawStretched(self.barYellow, BAR_X, BAR_Y, BAR_WIDTH * hp / maxHp, BAR_HEIGHT)
     if karma > 0 then
-        love.graphics.setColor(0.6, 0, 0.6)
-        love.graphics.rectangle("fill",
-            bx + 20 + yellowWidth,
-            by + BAR_INNER_OFFSET,
-            purpleWidth,
-            BAR_HEIGHT - BAR_INNER_OFFSET * 2
-        )
+        drawStretched(self.barPurple,
+            BAR_X + BAR_WIDTH * (hp - karma) / maxHp, BAR_Y,
+            math.ceil(BAR_WIDTH * karma / maxHp), BAR_HEIGHT)
     end
 
-    -- Persistent "KR" label before the value (matches the original HUD, where it
-    -- sits between the bar and the HP readout regardless of karma).
+    -- Raw-HP readout, magenta while KR is draining (C2 Tint green -> 0).
+    if karma > 0 then
+        love.graphics.setColor(1, 0, 1)
+    else
+        love.graphics.setColor(1, 1, 1)
+    end
+    Fonts.battle:setScale(TEXT_SCALE)
+    Fonts.battle:draw(string.format("%02d / %d", math.floor(hp), maxHp),
+        TEXT_X, TEXT_Y, "left")
     love.graphics.setColor(1, 1, 1)
-    Fonts.battle:setScale(2)
-    Fonts.battle:draw("KR", bx + KR_OFFSET_X, by + 5, "left")
-
-    -- Draw HP value text, zero-padded to two digits as in the original.
-    local hp = math.floor(math.max(0, currentHp - karma))
-    local hpText = string.format("%02d / %d", hp, maxHp)
-    Fonts.battle:draw(hpText, bx + VALUE_OFFSET_X, by + 5, "left")
 end
 
 return HpBar

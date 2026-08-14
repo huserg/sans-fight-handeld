@@ -1,6 +1,8 @@
 -- Battle UI
--- Bottom UI with action buttons and HP bar (Undertale style)
--- Layout mirrors the original Construct 2 BattleScreen (640x480 reference)
+-- Bottom UI with action buttons and HP cluster (Undertale style).
+-- Layout mirrors the original Construct 2 BattleScreen (640x480 reference):
+-- buttons 110x42 at (32/184/344/496, 432), name text "CHARA LV19" in
+-- BattleFont scale 3 at (32,402).
 
 local Fonts = require("src.ui.fonts")
 local HpBar = require("src.ui.hp_bar")
@@ -8,20 +10,17 @@ local HpBar = require("src.ui.hp_bar")
 local BattleUI = {}
 BattleUI.__index = BattleUI
 
--- Button sprite frame: normal on top, selected directly below (native 112x44)
-local BUTTON_FRAME_W = 112
-local BUTTON_FRAME_H = 44
+-- Button frames are exported with a 1px duplicated-edge border: the sheet
+-- holds two 112x44 cells (normal, selected) whose real content is 110x42.
+local BUTTON_W, BUTTON_H = 110, 42
+local FRAME_PAD = 1
+local FRAME_CELL_H = 44
 
--- Left-edge positions from the original layout (C2 hotspot is top-left)
 local BUTTONS_Y = 432
 local BUTTON_X = { 32, 184, 344, 496 }
 
--- Bottom info row (name / LV), aligned to the C2 layout
-local INFO_Y = 404
-
--- HP bar position: bx+20 aligns to original HP_BAR_X (256), by matches INFO_Y (404)
-local HP_BAR_ORIGIN_X = 236
-local HP_BAR_ORIGIN_Y = 404
+local NAME_X, NAME_Y = 32, 402
+local NAME_SCALE = 3
 
 function BattleUI.new()
     local self = setmetatable({}, BattleUI)
@@ -37,20 +36,21 @@ function BattleUI.new()
             name = name,
             x = BUTTON_X[i],
             image = image,
-            normalQuad = love.graphics.newQuad(0, 0, BUTTON_FRAME_W, BUTTON_FRAME_H, imgW, imgH),
-            selectedQuad = love.graphics.newQuad(0, BUTTON_FRAME_H, BUTTON_FRAME_W, BUTTON_FRAME_H, imgW, imgH)
+            normalQuad = love.graphics.newQuad(
+                FRAME_PAD, FRAME_PAD, BUTTON_W, BUTTON_H, imgW, imgH),
+            selectedQuad = love.graphics.newQuad(
+                FRAME_PAD, FRAME_CELL_H + FRAME_PAD, BUTTON_W, BUTTON_H, imgW, imgH)
         }
     end
 
     -- Selected button (nil during attack phase)
     self.selectedButton = nil
 
-    -- Player info
-    self.playerName = "CHARA"
-    self.playerLV = 19
+    -- Player info (single label like the original BattleFont instance)
+    self.playerName = "CHARA LV19"
 
-    -- Delegate HP bar rendering to the shared HpBar component
-    self.hpBar = HpBar.new(HP_BAR_ORIGIN_X, HP_BAR_ORIGIN_Y)
+    -- Delegate HP cluster rendering to the shared HpBar component
+    self.hpBar = HpBar.new()
 
     return self
 end
@@ -59,7 +59,7 @@ function BattleUI:setSelectedButton(index)
     self.selectedButton = index
 end
 
--- Update smooth HP animation; call each frame before draw.
+-- Kept for API compatibility; the HUD has no per-frame animation.
 function BattleUI:update(dt, hp, maxHp, karma)
     self.hpBar:update(dt, hp, maxHp, karma or 0)
 end
@@ -69,15 +69,14 @@ function BattleUI:draw(hp, maxHp, karma)
 
     -- Black bar behind the bottom UI (sits just below the combat zone)
     love.graphics.setColor(0, 0, 0)
-    love.graphics.rectangle("fill", 0, INFO_Y - 8, 640, 480 - (INFO_Y - 8))
+    love.graphics.rectangle("fill", 0, NAME_Y - 6, 640, 480 - (NAME_Y - 6))
 
-    -- Player name and LV
+    -- Player name and LV (one BattleFont label in the original layout)
     love.graphics.setColor(1, 1, 1)
-    Fonts.default:setScale(1)
-    Fonts.default:draw(self.playerName, 32, INFO_Y, "left")
-    Fonts.default:draw("LV " .. self.playerLV, 130, INFO_Y, "left")
+    Fonts.battle:setScale(NAME_SCALE)
+    Fonts.battle:draw(self.playerName, NAME_X, NAME_Y, "left")
 
-    -- HP bar (label + bar + values + optional KR) delegated to HpBar component
+    -- HP cluster (labels + bar + readout) delegated to HpBar
     self.hpBar:draw(hp, maxHp, karma)
 
     -- Action buttons at native size

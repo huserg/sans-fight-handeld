@@ -1,35 +1,69 @@
 -- Player-turn phase.
--- Shows the battle menu (FIGHT/ACT/ITEM/MERCY), runs the FIGHT target-bar
--- mini-game, and hands control back to the battle once the player has chosen.
--- ALL mutable state is (re-)initialised in enter() so the singleton is safe
--- to re-enter each turn.
+-- Shows the battle menu (FIGHT/ACT/ITEM/MERCY) with the soul as the menu
+-- cursor, the in-box flavor text, the sub-menu grids and the FIGHT target
+-- board, then hands control back to the battle once the player has chosen.
+-- Layout and mechanics mirror the original (Event sheets/Battle.xml MenuState
+-- machine); ALL mutable state is (re-)initialised in enter() so the singleton
+-- is safe to re-enter each turn.
 
-local Input       = require("src.systems.input")
-local Audio       = require("src.systems.audio")
-local BattleMenu  = require("src.ui.battle_menu")
+local Constants    = require("src.core.constants")
+local Input        = require("src.systems.input")
+local Audio        = require("src.systems.audio")
+local BattleMenu   = require("src.ui.battle_menu")
+local BoxText      = require("src.ui.box_text")
 local DamageNumber = require("src.ui.damage_number")
-local Fonts       = require("src.ui.fonts")
-local MenuBones   = require("src.systems.menu_bones")
+local Fonts        = require("src.ui.fonts")
+local MenuBones    = require("src.systems.menu_bones")
 
--- Soul-as-cursor position at each action button. In BTS the PlayerHeart snaps to
--- the selected button's "Heart" image point (Battle.xml MenuState positioning).
--- BUTTON_X mirrors battle_ui; the heart sits near the button's left text, the
--- spot the menu bones target.
-local BUTTON_X         = { 32, 184, 344, 496 }
-local SOUL_BUTTON_DX   = 18    -- inset from button left to the heart point
-local SOUL_BUTTON_Y    = 454   -- vertical center of the button row (432 + ~22)
+-- Soul-as-cursor positions. In BTS the PlayerHeart snaps to the selected
+-- button's "Heart" image point (0.145x110, 0.5x42 -> +16/+21), and in
+-- sub-menus to MenuItem.X+8, MenuItem.Y+12 (Battle.xml:2672-2749).
+local BUTTON_X       = { 32, 184, 344, 496 }
+local BUTTONS_Y      = 432
+local SOUL_BUTTON_DX = 16
+local SOUL_BUTTON_DY = 21
+local SOUL_ITEM_DX   = 8
+local SOUL_ITEM_DY   = 12
+
+-- Sub-menu grid (Battle.xml CreateMenuItem calls): 2 columns x 2 rows.
+local GRID_X0, GRID_DX = 64, 256
+local GRID_Y0, GRID_DY = 272, 32
+local PAGE_LABEL_X, PAGE_LABEL_Y = 384, 336
 
 -- Wide zone bounds matching the dialogue-box area (same as C2 original).
 local WIDE_X1, WIDE_Y1, WIDE_X2, WIDE_Y2 = 33, 251, 608, 391
 
--- Target-bar layout inside the wide zone.
-local BAR_MARGIN   = 20                          -- horizontal inset from zone edge
-local BAR_HEIGHT   = 32                          -- height of the target bar track
-local CURSOR_W     = 16                          -- sweeping cursor width
-local CURSOR_SPEED = 220                         -- pixels per second
+-- FIGHT target board (Battle.xml MenuFightEnemy): Target 548x117 centered at
+-- (320,320); TargetChoice 14x128 sweeps once at 360 px/s from a random side.
+local TARGET_CX, TARGET_CY = 320, 320
+local CHOICE_SPEED = 360
 
--- Delay after a FIGHT swing before going to the next attack.
-local POST_SWING_DELAY = 0.6
+-- Strike slash above Sans: (SansLegs.X, SansLegs.Y - 96) at scale 1.5, 6
+-- frames at 10 fps (Battle.xml swing block + caproj Strike animation).
+local STRIKE_X, STRIKE_Y = 320, 128
+local STRIKE_FPS   = 10
+local STRIKE_SCALE = 1.5
+-- Per-frame hotspots from the caproj Strike animation (normalized, may fall
+-- outside the frame): they pivot the growing slash around a fixed point.
+local STRIKE_HOTSPOTS = {
+    { -1, 5.66667 }, { -0.5, 1.36364 }, { 0, 0.428571 },
+    { 0, 0.15625 }, { 0, -0.75 }, { -0.142857, -4 },
+}
+
+-- MISS text: static grey DamageFont. Auto-miss (bar not stopped): (272,76),
+-- 1s timeout (Battle.xml:1965-1996). Dodged swing: (272,50), 1.5s timeout,
+-- spawned 0.6s after Sans finishes sliding aside (Battle.xml:7311-7360).
+local MISS_X, MISS_Y = 272, 76
+local DODGE_MISS_X, DODGE_MISS_Y = 272, 50
+
+-- Swing timeline, matching the BTS DodgeState machine: Sans slides out over
+-- 0.4s, the MISS appears 0.6s later, and the attack starts once he has held
+-- 1.1s and slid back 0.4s.
+local SWING_MISS_DELAY = 1.0
+local SWING_TOTAL_TIME = 1.9
+
+-- Delay after the final connecting hit before the victory transition.
+local FINAL_HIT_DELAY = 0.6
 
 local PlayerTurn = {}
 
@@ -41,17 +75,18 @@ function PlayerTurn:enter(battle)
     -- Widen the combat zone instantly.
     battle.combatZone:setSize(WIDE_X1, WIDE_Y1, WIDE_X2, WIDE_Y2)
 
-    -- Menu bones (BTS MenuBones): spawn per the H1 progression index. When active,
-    -- the soul becomes the menu cursor at the selected button so the bones can hit
-    -- it (faithful to BTS, where PlayerHeart snaps to the button's heart point).
+    -- Menu bones (BTS MenuBones): spawn per the H1 progression index.
     self.menuBones = self.menuBones or MenuBones.new()
     local index = battle.turnManager and battle.turnManager:currentTurn() or 0
     self.menuBones:configure(index)
-    self.soulIsCursor = self.menuBones:isActive()
 
-    -- Hide the heart during the menu phase, unless the soul acts as the menu
-    -- cursor for menu bones to threaten.
-    battle.hideHeart = not self.soulIsCursor
+    -- The soul is always the menu cursor during the player turn (BTS
+    -- MenuState positioning); it is hidden only while the target board is up.
+    -- The menu cursor is the red soul (attacks re-set their mode via CSV).
+    battle.hideHeart = false
+    if battle.playerHeart then
+        battle.playerHeart:setMode(Constants.HEARTMODE_RED)
+    end
 
     -- Clear any leftover in-attack Sans flavor text so it can't bleed into the menu.
     -- Exception: on the finishing (asleep) turn, keep Sans's "huff... puff..." line
@@ -62,56 +97,61 @@ function PlayerTurn:enter(battle)
     end
 
     -- Fresh menu each turn so cursor always starts at FIGHT.
-    -- Pass the battle-level items table so used state persists across turns.
+    -- Pass the battle-level items table so the inventory persists across turns.
     self.menu = BattleMenu.new(battle.items)
+    self:syncButtonHighlight(battle)
 
-    -- Sync the button highlight on entry.
-    if battle.battleUI.setSelectedButton then
-        battle.battleUI:setSelectedButton(self.menu.selected)
+    -- In-box flavor text for the upcoming turn (BTS MenuBattle InfoText),
+    -- typed out while the menu is navigated at root level.
+    self.boxText = BoxText.new()
+    local nextTurn = battle.turnManager and battle.turnManager:peekNext()
+    self.flavorLine = (nextTurn and nextTurn.speaker == "narrator" and nextTurn.dialogue) or ""
+    if self.flavorLine ~= "" then
+        self.boxText:show(self.flavorLine)
     end
 
-    -- Position the soul cursor at the selected button if it is in play.
-    if self.soulIsCursor then
-        self:positionSoulAtButton(battle, self.menu.selected)
-    end
+    -- Target-board state.
+    self.targetActive   = false
+    self.choiceX        = 0
+    self.choiceDir      = 1
+    self.choiceBlink    = false
+    self.choiceBlinkT   = 0
+    self.swingClock     = 0
+    self.swingEndTime   = 0
+    self.missSpawned    = false
+    self.swingDone      = false
+    self.isFinalHit     = false
 
-    -- Target-bar state.
-    self.targetActive  = false
-    self.cursorX       = 0          -- relative to bar start
-    self.barWidth      = 0          -- computed in draw; set here for safety
-    self.postSwingTimer = 0
-    self.swingDone     = false
-    self.isFinalHit    = false
+    -- Strike animation state.
+    self.strikeTimer = -1   -- < 0 means inactive
 
-    -- Damage numbers.
-    self.damageNumbers = {}
+    self:loadSprites()
+end
 
-    -- Load target-bar sprites (lazy, safe to call multiple times).
+function PlayerTurn:loadSprites()
     if not self.targetSprite then
-        local ok, img = pcall(love.graphics.newImage, "assets/sprites/target-sheet0.png")
-        if ok then
-            self.targetSprite = img
-            self.targetSprite:setFilter("nearest", "nearest")
+        self.targetSprite = love.graphics.newImage("assets/sprites/target-sheet0.png")
+        self.targetSprite:setFilter("nearest", "nearest")
+    end
+    if not self.choiceQuads then
+        local img = love.graphics.newImage("assets/sprites/targetchoice-sheet0.png")
+        img:setFilter("nearest", "nearest")
+        local iw, ih = img:getDimensions()
+        self.choiceSprite = img
+        -- Two 14x128 frames at (1,1) and (17,1); frame 2 is the flash.
+        self.choiceQuads = {
+            love.graphics.newQuad(1, 1, 14, 128, iw, ih),
+            love.graphics.newQuad(17, 1, 14, 128, iw, ih),
+        }
+    end
+    if not self.strikeFrames then
+        self.strikeFrames = {}
+        for i = 0, 5 do
+            local img = love.graphics.newImage(string.format("assets/sprites/strike/%03d.png", i))
+            img:setFilter("nearest", "nearest")
+            self.strikeFrames[i + 1] = img
         end
     end
-    if not self.choiceSprite then
-        local ok, img = pcall(love.graphics.newImage, "assets/sprites/targetchoice-sheet0.png")
-        if ok then
-            self.choiceSprite = img
-            self.choiceSprite:setFilter("nearest", "nearest")
-        end
-    end
-    if not self.strikeSprite then
-        local ok, img = pcall(love.graphics.newImage, "assets/sprites/strike-sheet0.png")
-        if ok then
-            self.strikeSprite = img
-            self.strikeSprite:setFilter("nearest", "nearest")
-        end
-    end
-
-    -- Strike flash state.
-    self.strikeTimer  = 0
-    self.showStrike   = false
 end
 
 -- Default combat zone bounds: the original menu box (33,251,608,391). Attacks
@@ -122,8 +162,42 @@ local DEFAULT_X1, DEFAULT_Y1, DEFAULT_X2, DEFAULT_Y2 = 33, 251, 608, 391
 function PlayerTurn:exit(battle)
     battle.hideHeart = false
     battle.combatZone:setSize(DEFAULT_X1, DEFAULT_Y1, DEFAULT_X2, DEFAULT_Y2)
-    -- BTS MenuBonesOff: clear menu bones when the turn ends / an attack starts.
+    -- BTS MenuState 0: buttons revert to Default and menu bones clear when the
+    -- turn ends / an attack starts (Battle.xml:2657-2671, MenuBonesOff).
+    if battle.battleUI.setSelectedButton then
+        battle.battleUI:setSelectedButton(nil)
+    end
     if self.menuBones then self.menuBones:clear() end
+end
+
+-- ---------------------------------------------------------------------------
+-- Soul cursor
+-- ---------------------------------------------------------------------------
+
+-- Grid cell top-left for a sub-menu entry index (1-based within the page).
+local function gridCell(i0)
+    return GRID_X0 + (i0 % 2) * GRID_DX, GRID_Y0 + math.floor(i0 / 2) * GRID_DY
+end
+
+-- Snap the soul to the current cursor position (button or sub-menu entry).
+function PlayerTurn:positionSoul(battle)
+    if not battle.playerHeart then return end
+    if self.menu.level == "root" then
+        local bx = BUTTON_X[self.menu.selected]
+        battle.playerHeart:teleport(bx + SOUL_BUTTON_DX, BUTTONS_Y + SOUL_BUTTON_DY)
+    else
+        local i0 = (self.menu.subCursor - 1) % BattleMenu.ITEMS_PER_PAGE
+        local gx, gy = gridCell(i0)
+        battle.playerHeart:teleport(gx + SOUL_ITEM_DX, gy + SOUL_ITEM_DY)
+    end
+end
+
+-- Sync the battleUI button highlight and the soul cursor.
+function PlayerTurn:syncButtonHighlight(battle)
+    if battle.battleUI.setSelectedButton then
+        battle.battleUI:setSelectedButton(self.menu.selected)
+    end
+    self:positionSoul(battle)
 end
 
 -- ---------------------------------------------------------------------------
@@ -131,8 +205,7 @@ end
 -- ---------------------------------------------------------------------------
 
 function PlayerTurn:keypressed(key, battle)
-    -- Navigation and confirm are handled via the Input singleton in update();
-    -- this callback is kept for future extensions (e.g. keyboard-repeat edge cases).
+    -- Navigation and confirm are handled via the Input singleton in update().
 end
 
 -- ---------------------------------------------------------------------------
@@ -145,8 +218,8 @@ function PlayerTurn:update(dt, battle)
     battle.sans:update(dt)
 
     -- Menu bones: update geometry and apply contact damage to the soul cursor.
-    -- Runs every frame the menu is up (including the target-bar phase), matching
-    -- BTS where the menu bones persist until StartAttack/MenuBonesOff.
+    -- Runs every frame the menu is up, matching BTS where the menu bones
+    -- persist until StartAttack/MenuBonesOff.
     if self.menuBones and self.menuBones:isActive() then
         self.menuBones:update(dt)
         battle.battleClock = (battle.battleClock or 0) + dt
@@ -161,26 +234,32 @@ function PlayerTurn:update(dt, battle)
         battle:checkGameOver()
     end
 
-    -- Update damage numbers.
-    for i = #self.damageNumbers, 1, -1 do
-        self.damageNumbers[i]:update(dt)
-        if self.damageNumbers[i].dead then
-            table.remove(self.damageNumbers, i)
+    -- In-box flavor text typewriter.
+    self.boxText:update(dt)
+
+    -- Strike animation clock.
+    if self.strikeTimer >= 0 then
+        self.strikeTimer = self.strikeTimer + dt
+        if self.strikeTimer >= 6 / STRIKE_FPS then
+            self.strikeTimer = -1
         end
     end
 
-    -- Strike flash decay.
-    if self.showStrike then
-        self.strikeTimer = self.strikeTimer - dt
-        if self.strikeTimer <= 0 then
-            self.showStrike = false
-        end
+    -- TargetChoice blink after a swing (2 frames: 3/30s on, 2/30s off).
+    if self.choiceBlink then
+        self.choiceBlinkT = self.choiceBlinkT + dt
     end
 
-    -- Post-swing delay: wait, then hand off to the next attack (or victory).
+    -- Post-swing timeline: the dodge MISS appears mid-dodge, then the next
+    -- attack (or the victory) starts once Sans has slid back.
     if self.swingDone then
-        self.postSwingTimer = self.postSwingTimer - dt
-        if self.postSwingTimer <= 0 then
+        self.swingClock = self.swingClock + dt
+        if not self.isFinalHit and not self.missSpawned
+        and self.swingClock >= SWING_MISS_DELAY then
+            self.missSpawned = true
+            battle:addEntity(DamageNumber.new("MISS", DODGE_MISS_X, DODGE_MISS_Y, 1.5))
+        end
+        if self.swingClock >= self.swingEndTime then
             self.swingDone = false
             if self.isFinalHit then
                 self.isFinalHit = false
@@ -192,92 +271,106 @@ function PlayerTurn:update(dt, battle)
         return
     end
 
-    -- Target bar sweep.
+    -- Target board sweep (single pass at 360 px/s; missing the window wastes
+    -- the turn: auto-MISS and the attack starts, without advancing progression).
     if self.targetActive then
-        -- Compute bar width (pixels) from current zone bounds.
         local x1, _, x2, _ = battle.combatZone:getBounds()
-        local barStart = x1 + BAR_MARGIN
-        local barEnd   = x2 - BAR_MARGIN
-        self.barWidth  = barEnd - barStart
+        self.choiceX = self.choiceX + self.choiceDir * CHOICE_SPEED * dt
 
-        self.cursorX = self.cursorX + CURSOR_SPEED * dt
-        if self.cursorX + CURSOR_W >= self.barWidth then
-            -- Wrap cursor back to start.
-            self.cursorX = 0
+        if (self.choiceDir > 0 and self.choiceX > x2)
+        or (self.choiceDir < 0 and self.choiceX < x1) then
+            self.targetActive = false
+            battle:addEntity(DamageNumber.new("MISS", MISS_X, MISS_Y))
+            battle:onPlayerActionDone()
+            return
         end
 
-        -- Confirm stops the cursor and swings.
         if Input:justPressed("confirm") then
             self:doSwing(battle)
         end
         return
     end
 
-    -- Menu navigation (only when target bar is not active and swing not done).
+    -- Menu navigation.
     if Input:justPressed("left") then
-        if self.menu.level == "root" then
-            self.menu:move(-1)
-            self:syncButtonHighlight(battle)
-            Audio:playSfx("menucursor")
-        else
-            self.menu:move(-1)
-        end
+        self.menu:move(-1)
+        self:syncButtonHighlight(battle)
+        Audio:playSfx("menuCursor")
     elseif Input:justPressed("right") then
-        if self.menu.level == "root" then
-            self.menu:move(1)
-            self:syncButtonHighlight(battle)
-            Audio:playSfx("menucursor")
-        else
-            self.menu:move(1)
-        end
+        self.menu:move(1)
+        self:syncButtonHighlight(battle)
+        Audio:playSfx("menuCursor")
+    elseif self.menu.level == "item" and Input:justPressed("up") then
+        self.menu:move(-2)
+        self:positionSoul(battle)
+        Audio:playSfx("menuCursor")
+    elseif self.menu.level == "item" and Input:justPressed("down") then
+        self.menu:move(2)
+        self:positionSoul(battle)
+        Audio:playSfx("menuCursor")
     elseif Input:justPressed("confirm") then
+        local prevLevel = self.menu.level
         local action = self.menu:confirm()
         if action then
             self:dispatchAction(action, battle)
-        else
-            -- Opened a sub-menu.
+        elseif self.menu.level ~= prevLevel then
+            -- Opened a sub-menu; the flavor text is destroyed like the BTS
+            -- InfoText when the menu descends (Destroy DefaultFont).
+            self.boxText:hide()
+            self:positionSoul(battle)
             Audio:playSfx("menuSelect")
         end
     elseif Input:justPressed("cancel") then
         if self.menu.level ~= "root" then
             self.menu:cancel()
-            Audio:playSfx("menucursor")
+            self:positionSoul(battle)
+            -- Back at root the flavor text is recreated (typewriter restarts).
+            if self.menu.level == "root" and self.flavorLine ~= "" then
+                self.boxText:show(self.flavorLine)
+            end
+            Audio:playSfx("menuCursor")
         end
     end
-end
-
--- Sync the battleUI button highlight to the current root selection.
-function PlayerTurn:syncButtonHighlight(battle)
-    if battle.battleUI.setSelectedButton then
-        battle.battleUI:setSelectedButton(self.menu.selected)
-    end
-    -- Move the soul cursor to the newly selected button (BTS soul-as-cursor).
-    if self.soulIsCursor then
-        self:positionSoulAtButton(battle, self.menu.selected)
-    end
-end
-
--- Snap the soul to a button's heart point, the BTS menu-cursor position. The
--- soul is shown (hideHeart cleared) so the menu bones can collide with it.
-function PlayerTurn:positionSoulAtButton(battle, index)
-    local bx = BUTTON_X[index]
-    if not bx or not battle.playerHeart then return end
-    battle.playerHeart:teleport(bx + SOUL_BUTTON_DX, SOUL_BUTTON_Y)
 end
 
 -- Dispatch a confirmed leaf action.
 function PlayerTurn:dispatchAction(action, battle)
     if action.kind == "fight_start" then
-        -- Start the target-bar sweep.
+        -- Enemy chosen: bring up the target board. The heart is hidden while
+        -- it is up (BTS MenuFightEnemy sets PlayerHeart invisible).
         self.targetActive = true
-        self.cursorX      = 0
+        self.boxText:hide()
+        battle.hideHeart = true
+
+        local x1, _, x2, _ = battle.combatZone:getBounds()
+        if love.math.random(0, 1) == 0 then
+            self.choiceX, self.choiceDir = x1, 1
+        else
+            self.choiceX, self.choiceDir = x2, -1
+        end
+        self.choiceBlink = false
         Audio:playSfx("menuSelect")
 
+    elseif action.kind == "spare" then
+        -- BTS MenuSpare: no message; sparing wastes the turn and the attack
+        -- starts. At the spare-offer moment it triggers the dunked ending.
+        if self:isSpareMoment(battle) then
+            battle.pendingEnding = "dunked"
+        end
+        battle:onPlayerActionDone()
+
     else
-        -- act_check, item, spare, flee: hand off to action_resolve.
+        -- act_check, item: hand off to action_resolve (interactive box text).
         battle.pendingAction = action
         battle:setPhase("action_resolve")
     end
+end
+
+-- Return true when the current fight turn is the spare-offer turn.
+function PlayerTurn:isSpareMoment(battle)
+    if not battle.turnManager then return false end
+    local turn = battle.turnManager:current()
+    return turn ~= nil and turn.event == "spare_offer"
 end
 
 -- Return true when Sans is asleep (sans_final has already played), meaning
@@ -286,39 +379,39 @@ local function isFinalTurn(battle)
     return battle.sansAsleep == true
 end
 
--- Called when confirm is pressed while the target bar is active.
+-- Called when confirm is pressed while the target board is active.
 function PlayerTurn:doSwing(battle)
     self.targetActive = false
 
-    -- Play fight swing SFX.
+    -- The choice bar flashes and the slash plays over Sans.
+    self.choiceBlink  = true
+    self.choiceBlinkT = 0
+    self.strikeTimer  = 0
     Audio:playSfx("playerFight")
 
-    -- Show strike flash near Sans.
-    self.showStrike  = true
-    self.strikeTimer = 0.25
-
-    local sx, sy = battle.sans.x, battle.sans.y
-
     if isFinalTurn(battle) then
-        -- Final turn: the hit connects.  Transition to the victory ending
+        -- Final turn: the hit connects. Transition to the victory ending
         -- after a short pause so the player can see the damage number.
-        table.insert(self.damageNumbers, DamageNumber.new("9999", sx, sy - 40))
-        self.swingDone      = true
-        self.postSwingTimer = POST_SWING_DELAY
-        self.isFinalHit     = true
+        battle:addEntity(DamageNumber.new("9999", battle.sans.x, battle.sans.y - 40))
+        self.isFinalHit = true
+        self.swingEndTime = FINAL_HIT_DELAY
     else
-        -- All other turns result in MISS.
+        -- All other turns: Sans dodges the swing (slides aside and back) and
+        -- the MISS appears mid-dodge (see the swingDone timeline in update).
         -- BTS HitAttempts (Battle.xml, DodgeState 3): a completed FIGHT swing is
-        -- the ONLY thing that advances attack progression. Non-FIGHT actions
-        -- (ACT/ITEM/MERCY) leave the index untouched and replay the same attack.
+        -- the ONLY thing that advances attack progression. ACT/ITEM/MERCY and
+        -- the auto-miss leave the index untouched and replay the same attack.
         if battle.turnManager then
             battle.turnManager:advanceOnFight()
         end
-        table.insert(self.damageNumbers, DamageNumber.new("MISS", sx, sy - 40))
-        self.swingDone      = true
-        self.postSwingTimer = POST_SWING_DELAY
-        self.isFinalHit     = false
+        battle.sans:dodge()
+        self.isFinalHit = false
+        self.swingEndTime = SWING_TOTAL_TIME
     end
+
+    self.swingDone   = true
+    self.swingClock  = 0
+    self.missSpawned = false
 end
 
 -- ---------------------------------------------------------------------------
@@ -326,35 +419,35 @@ end
 -- ---------------------------------------------------------------------------
 
 function PlayerTurn:draw(battle)
-    -- Draw the combat zone border, Sans, entities and the bottom UI.
-    -- The heart is hidden via battle.hideHeart so drawArena skips it.
+    -- Combat zone border, Sans, entities, soul cursor and the bottom UI.
     battle:drawArena()
 
-    local x1, y1, x2, y2 = battle.combatZone:getBounds()
-    local barStart = x1 + BAR_MARGIN
-    local barEnd   = x2 - BAR_MARGIN
-    self.barWidth  = barEnd - barStart
-
-    -- Target bar when active.
-    if self.targetActive then
-        self:drawTargetBar(battle, x1, y1, x2, y2, barStart)
+    -- In-box flavor text (root level only; sub-menus replace it).
+    if self.menu.level == "root" and not self.targetActive then
+        self.boxText:draw()
     end
 
-    -- Sub-menu options text (shown inside the wide zone).
-    if self.menu.level ~= "root" then
-        self:drawSubMenu(battle, x1, y1, x2, y2)
+    -- Target board when active (or blinking after the swing).
+    if self.targetActive or self.choiceBlink then
+        self:drawTarget()
     end
 
-    -- Strike flash.
-    if self.showStrike and self.strikeSprite then
-        local sw, sh = self.strikeSprite:getDimensions()
+    -- Sub-menu entries inside the wide zone.
+    if self.menu.level ~= "root" and not self.targetActive and not self.swingDone then
+        self:drawSubMenu()
+    end
+
+    -- Strike slash animation over Sans, each frame pivoted by its C2 hotspot.
+    if self.strikeTimer >= 0 then
+        local frame = math.min(math.floor(self.strikeTimer * STRIKE_FPS), 5)
+        local img = self.strikeFrames[frame + 1]
+        local w, h = img:getDimensions()
+        local hs = STRIKE_HOTSPOTS[frame + 1]
         love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.draw(
-            self.strikeSprite,
-            battle.sans.x, battle.sans.y - 20,
-            0, 1.5, 1.5,
-            sw / 2, sh / 2
-        )
+        love.graphics.draw(img,
+            STRIKE_X - hs[1] * w * STRIKE_SCALE,
+            STRIKE_Y - hs[2] * h * STRIKE_SCALE,
+            0, STRIKE_SCALE, STRIKE_SCALE)
     end
 
     -- Menu bones over the menu/UI (bottom bones overlay the button row).
@@ -362,84 +455,45 @@ function PlayerTurn:draw(battle)
         self.menuBones:draw()
     end
 
-    -- Damage numbers.
-    for _, dn in ipairs(self.damageNumbers) do
-        dn:draw()
-    end
-
     love.graphics.setColor(1, 1, 1, 1)
 end
 
-function PlayerTurn:drawTargetBar(battle, x1, y1, x2, y2, barStart)
-    local barY  = (y1 + y2) / 2 - BAR_HEIGHT / 2
+function PlayerTurn:drawTarget()
+    love.graphics.setColor(1, 1, 1, 1)
 
-    -- Background track.
-    if self.targetSprite then
-        -- Scale the target background to fill the bar width.
-        local tw, th = self.targetSprite:getDimensions()
-        local scaleX = self.barWidth / tw
-        local scaleY = BAR_HEIGHT / th
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.draw(self.targetSprite, barStart, barY, 0, scaleX, scaleY)
-    else
-        -- Fallback: plain dark rectangle.
-        love.graphics.setColor(0.15, 0.15, 0.15, 1)
-        love.graphics.rectangle("fill", barStart, barY, self.barWidth, BAR_HEIGHT)
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.rectangle("line", barStart, barY, self.barWidth, BAR_HEIGHT)
-    end
+    -- Board at native size, centered like the original (hotspot ~0.5,0.5).
+    local tw, th = self.targetSprite:getDimensions()
+    love.graphics.draw(self.targetSprite, TARGET_CX - tw / 2, TARGET_CY - th / 2)
 
-    -- Sweeping cursor.
-    local cursorDraw = barStart + self.cursorX
-    if self.choiceSprite then
-        local cw, ch = self.choiceSprite:getDimensions()
-        love.graphics.setColor(1, 1, 1, 1)
-        love.graphics.draw(
-            self.choiceSprite,
-            cursorDraw, barY,
-            0,
-            CURSOR_W / cw,
-            BAR_HEIGHT / ch
-        )
-    else
-        -- Fallback: yellow rectangle cursor.
-        love.graphics.setColor(1, 1, 0, 1)
-        love.graphics.rectangle("fill", cursorDraw, barY, CURSOR_W, BAR_HEIGHT)
+    -- Choice bar: static frame while sweeping; 2-frame blink after the swing
+    -- (frame durations 3 and 2 at 30 fps, caproj TargetChoice animation).
+    local quad = self.choiceQuads[1]
+    if self.choiceBlink then
+        local phase = self.choiceBlinkT % (5 / 30)
+        quad = (phase < 3 / 30) and self.choiceQuads[1] or self.choiceQuads[2]
     end
+    love.graphics.draw(self.choiceSprite, quad, self.choiceX - 7, TARGET_CY - 64)
 end
 
-function PlayerTurn:drawSubMenu(battle, x1, y1, x2, y2)
-    -- Derive sub-menu option label list.
-    local level = self.menu.level
-    local opts = {}
-    if level == "fight" then
-        opts = { "Fight" }
-    elseif level == "act" then
-        opts = { "Check" }
-    elseif level == "mercy" then
-        opts = { "Spare", "Flee" }
-    elseif level == "item" then
-        for _, item in ipairs(self.menu.items) do
-            table.insert(opts, item.name)
-        end
+function PlayerTurn:drawSubMenu()
+    local opts = self.menu:getSubOptions()
+    if not opts or #opts == 0 then return end
+
+    love.graphics.setColor(1, 1, 1, 1)
+    Fonts.default:setScale(2)
+
+    -- Current page of entries in the original 2x2 grid.
+    local perPage = BattleMenu.ITEMS_PER_PAGE
+    local page = (self.menu.level == "item") and self.menu:itemPage() or 0
+    local first = page * perPage + 1
+    for i = first, math.min(first + perPage - 1, #opts) do
+        local gx, gy = gridCell((i - first))
+        Fonts.default:draw("* " .. opts[i].label, gx, gy, "left")
     end
 
-    if #opts == 0 then return end
-
-    -- Draw options in a row inside the wide zone.
-    local centerY  = (y1 + y2) / 2
-    local spacing  = (x2 - x1) / (#opts + 1)
-    love.graphics.setColor(1, 1, 1, 1)
-    Fonts.default:setScale(1)
-    for i, label in ipairs(opts) do
-        local lx = x1 + spacing * i
-        -- Heart marker for selected sub-item.
-        if i == self.menu.subCursor then
-            love.graphics.setColor(1, 0, 0, 1)
-            Fonts.default:draw("> ", lx - 20, centerY, "right")
-            love.graphics.setColor(1, 1, 1, 1)
-        end
-        Fonts.default:draw(label, lx, centerY, "center")
+    -- Page label for the paged inventory (Battle.xml:2337-2356).
+    if self.menu.level == "item" and #opts > perPage then
+        Fonts.default:draw("PAGE " .. (page + 1), PAGE_LABEL_X, PAGE_LABEL_Y, "left")
     end
 end
 

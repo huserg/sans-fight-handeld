@@ -12,6 +12,10 @@
 --   SANS_AUTOPILOT_INTERVAL screenshot interval seconds (default 0.75)
 --   SANS_AUTOPILOT_HOLD     comma-separated keys held down (e.g. "right,up")
 --   SANS_AUTOPILOT_JUMP     jump (z) pulse interval seconds, 0/unset = no jumps
+--   SANS_AUTOPILOT_MENUKEYS comma-separated keys pressed cyclically (one every
+--                           0.5s) while the battle is in the player_turn phase,
+--                           to drive menu navigation; the z pulse is suppressed
+--                           during player_turn when this is set
 -- Screenshots land in the LOVE save dir: <save>/shots/<attack>_NN.png
 
 local Game = require("src.core.game")
@@ -28,6 +32,15 @@ local heldKeys = {}
 for key in (os.getenv("SANS_AUTOPILOT_HOLD") or ""):gmatch("[^,]+") do
     heldKeys[key] = true
 end
+
+-- Scripted menu navigation (cyclic key list, only during player_turn)
+local menuKeys = {}
+for key in (os.getenv("SANS_AUTOPILOT_MENUKEYS") or ""):gmatch("[^,]+") do
+    table.insert(menuKeys, key)
+end
+local menuKeyTimer = 0
+local MENUKEY_PERIOD = 0.5
+local MENUKEY_HOLD = 0.08
 
 local origIsDown = love.keyboard.isDown
 love.keyboard.isDown = function(...)
@@ -51,11 +64,31 @@ local nextShot = 0
 local shotIndex = 0
 
 function love.update(_)
+    local inPlayerTurn = Game.state == "battle"
+        and Game.currentState and Game.currentState.phaseName == "player_turn"
+    local menuScripted = #menuKeys > 0 and inPlayerTurn
+
     -- Pulse the jump key at the start of each jump interval (z down briefly,
     -- so the game sees a fresh justPressed each time)
-    if jumpInterval > 0 and started then
+    if jumpInterval > 0 and started and not menuScripted then
         local phase = elapsed % jumpInterval
         heldKeys["z"] = phase < JUMP_HOLD
+    end
+
+    -- Cycle through the scripted menu keys while the player menu is up:
+    -- one key per 0.5s window, held for the first 0.08s of its window
+    if menuScripted then
+        heldKeys["z"] = false
+        menuKeyTimer = menuKeyTimer + FIXED_DT
+        local window = math.floor(menuKeyTimer / MENUKEY_PERIOD)
+        local phase = menuKeyTimer - window * MENUKEY_PERIOD
+        local key = menuKeys[(window % #menuKeys) + 1]
+        for _, k in ipairs(menuKeys) do heldKeys[k] = false end
+        heldKeys[key] = phase < MENUKEY_HOLD
+    elseif #menuKeys > 0 then
+        for _, k in ipairs(menuKeys) do
+            if k ~= "z" then heldKeys[k] = false end
+        end
     end
 
     if origUpdate then origUpdate(FIXED_DT) end

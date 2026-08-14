@@ -152,13 +152,14 @@ function Bone:getHitbox()
 end
 
 function Bone:draw()
-    -- Set color based on type: 0=white, 1=blue, 2=orange
+    -- Tint per color, exact original values (Battle.xml Attack9Patch Tint:
+    -- blue 7.84/66.27/100, orange 100/62.74/25.09)
     if self.color == 1 then
-        love.graphics.setColor(0, 0.7, 1)      -- Blue
+        love.graphics.setColor(0.0784, 0.6627, 1)   -- Blue
     elseif self.color == 2 then
-        love.graphics.setColor(1, 0.5, 0)      -- Orange
+        love.graphics.setColor(1, 0.6274, 0.2509)   -- Orange
     else
-        love.graphics.setColor(1, 1, 1)        -- White
+        love.graphics.setColor(1, 1, 1)             -- White
     end
 
     if self.orientation == "vertical" then

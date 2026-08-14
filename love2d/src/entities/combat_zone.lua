@@ -34,8 +34,8 @@ function CombatZone.new()
     self.targetX2 = self.x2
     self.targetY2 = self.y2
 
-    -- Resize speed (pixels per second)
-    self.resizeSpeed = 540
+    -- Resize speed (pixels per second, original CombatZone default)
+    self.resizeSpeed = 480
 
     -- Border thickness
     self.borderSize = 5

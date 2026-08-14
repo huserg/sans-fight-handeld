@@ -122,13 +122,9 @@ function Battle:enter(game)
     self.introPrompt    = nil
     self.introOnConfirm = nil
 
-    -- Item inventory: one set per fight, shared across all turns.
-    self.items = {
-        { name = "Butterscotch Pie", heal = 99, used = false },
-        { name = "Instant Noodles",  heal = 90, used = false },
-        { name = "Face Steak",       heal = 60, used = false },
-        { name = "Legendary Hero",   heal = 40, used = false },
-    }
+    -- Item inventory: one set per fight, shared across all turns. Items are
+    -- removed when eaten (original 8-slot PlayerItems).
+    self.items = require("src.ui.battle_menu").defaultItems()
 
     -- Pending action set by player_turn before transitioning to action_resolve.
     self.pendingAction = nil
@@ -309,11 +305,15 @@ function Battle:onPlayerActionDone()
         self:triggerDunked()
         return
     end
-    local line = self.turnManager and self.turnManager:current() and self.turnManager:current().dialogue or ""
-    if line == "" then
-        self:onDialogueDone()
-    else
+    -- Narrator lines are NOT a modal step: they were already displayed as box
+    -- text during the player menu (BTS MenuBattle InfoText). Only lines spoken
+    -- by Sans himself pause the flow with a speech bubble.
+    local turn = self.turnManager and self.turnManager:current()
+    local line = turn and turn.dialogue or ""
+    if line ~= "" and turn.speaker == "sans" then
         self:setPhase("sans_dialogue")
+    else
+        self:onDialogueDone()
     end
 end
 
@@ -547,13 +547,14 @@ function Battle:drawArena()
         end
     end
 
-    -- Draw player heart (hidden during player-turn phase)
+    -- Draw Battle UI (bottom bar with buttons and HP)
+    self.battleUI:draw(self.game.hp, self.game.maxHp, self.playerHeart.karma)
+
+    -- Draw player heart above the UI: as the menu cursor it sits on the
+    -- button row / sub-menu entries (BTS PlayerHeart layer > Buttons layer)
     if not self.hideHeart then
         self.playerHeart:draw()
     end
-
-    -- Draw Battle UI (bottom bar with buttons and HP)
-    self.battleUI:draw(self.game.hp, self.game.maxHp, self.playerHeart.karma)
 
     -- Foreground pass: blasters render above the UI (BTS CombatZone z=507 > Buttons z=384).
     -- Scissor is guaranteed clear here; reset it explicitly before this pass.
@@ -687,7 +688,16 @@ function Battle:addEntity(entity)
 end
 
 function Battle:clearEntities()
-    self.entities = {}
+    -- Clears projectiles only: persistent overlays (damage numbers) survive
+    -- into the next attack like the original Enemies-layer texts, expiring on
+    -- their own timers (BTS MISS Timeout 1s).
+    local kept = {}
+    for _, entity in ipairs(self.entities) do
+        if entity.persistent and not entity.dead then
+            table.insert(kept, entity)
+        end
+    end
+    self.entities = kept
     -- Drop any platform the heart was riding so it doesn't reference a gone entity
     if self.playerHeart then
         self.playerHeart.platforms = {}

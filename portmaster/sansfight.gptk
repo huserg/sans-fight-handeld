@@ -1,0 +1,29 @@
+# Sans Fight - Gamepad to Keyboard mapping
+# RG35XX SP / PortMaster
+
+back = escape
+start = return
+a = z
+b = x
+x = c
+y = v
+
+up = up
+down = down
+left = left
+right = right
+
+# Left stick as d-pad
+left_analog_up = up
+left_analog_down = down
+left_analog_left = left
+left_analog_right = right
+
+# Shoulder buttons
+l1 = 1
+r1 = 2
+l2 = 3
+r2 = 4
+
+# Debug
+select = r

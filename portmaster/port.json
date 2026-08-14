@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "sansfight.zip",
+  "items": [
+    "Sans Fight.sh",
+    "sansfight/"
+  ],
+  "items_opt": [],
+  "attr": {
+    "title": "Sans Fight (Bad Time Simulator)",
+    "desc": "Fight Sans from Undertale in this challenging bullet hell boss battle. Survive his attacks and show your determination!",
+    "inst": "Ready to play - no additional files needed.",
+    "genres": [
+      "action",
+      "bullet hell"
+    ],
+    "porter": "Love2D Port",
+    "image": {},
+    "rtr": true,
+    "runtime": "love-11.5",
+    "reqs": [],
+    "arch": [
+      "aarch64",
+      "armhf"
+    ]
+  }
+}

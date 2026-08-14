@@ -2,12 +2,15 @@
 # Build script for handheld releases
 # Generates dist/<target>/ ready to copy to the device
 #
-# Usage: ./build.sh [knulli|batocera|all|love] [device-ip] [password]
+# Usage: ./build.sh [knulli|batocera|all|love|port] [device-ip] [password]
 # Default target: knulli
 #
 # Targets:
 #   knulli|batocera|all  JSGameLauncher build from the Construct 2 export
 #   love                 LOVE (.love) package of the Love2D port (love2d/)
+#   port [version]       PortMaster port zip (dist/release/sansfight-port-v<V>.zip),
+#                        the package handed to testers/devices; version read from
+#                        the second argument or the latest CHANGELOG entry
 #
 # The optional device-ip (and password) only apply to the love target: when
 # set, the freshly built .love is installed to the device over scp. They can
@@ -92,6 +95,48 @@ build_love() {
     echo ""
 }
 
+# Package the Love2D port as a PortMaster port zip:
+#   Sans Fight.sh              launcher registered by the ports system
+#   sansfight/{port.json,launch.sh,sansfight.gptk}
+#   sansfight/game/            the love2d/ tree (dev-only files excluded)
+build_port() {
+    local version="$1"
+    if [ -z "$version" ]; then
+        version="$(grep -om1 '\[[0-9][0-9.]*\]' "$ROOT_DIR/CHANGELOG.md" | tr -d '[]')"
+    fi
+    local staging="$ROOT_DIR/dist/port-staging"
+    local output="$ROOT_DIR/dist/release/sansfight-port-v$version.zip"
+
+    echo "================================================"
+    echo "Building Sans Fight PortMaster port v$version..."
+    echo "Output: $output"
+    echo "================================================"
+
+    rm -rf "$staging"
+    mkdir -p "$staging/sansfight/game/portmaster" "$ROOT_DIR/dist/release"
+    rm -f "$output"
+
+    cp "$ROOT_DIR/portmaster/Sans Fight.sh" "$staging/"
+    cp "$ROOT_DIR/portmaster/port.json" \
+       "$ROOT_DIR/portmaster/launch.sh" \
+       "$ROOT_DIR/portmaster/sansfight.gptk" "$staging/sansfight/"
+
+    # Game payload: the love2d tree minus dev-only files
+    ( cd "$ROOT_DIR/love2d" && \
+      find . -type f \
+        ! -path './tests/*' ! -path './tools/*' ! -path './screenshots/*' \
+        ! -name 'TODO.md' \
+        -exec cp --parents {} "$staging/sansfight/game/" \; )
+
+    ( cd "$staging" && zip -9 -r -q "$output" . )
+    rm -rf "$staging"
+
+    echo ""
+    echo "Build complete: $output"
+    unzip -l "$output" | tail -2
+    echo ""
+}
+
 # Copy a built artifact to the device over scp. No-op (prints a hint) when no
 # device IP is configured; uses sshpass for non-interactive password auth.
 install_to_device() {
@@ -143,8 +188,11 @@ case "$TARGET" in
         build_love
         install_to_device "$ROOT_DIR/dist/love/sans-fight.love" "$LOVE_ROMS_DIR"
         ;;
+    port)
+        build_port "$2"
+        ;;
     *)
-        echo "Usage: $0 [knulli|batocera|all|love] [device-ip] [password]"
+        echo "Usage: $0 [knulli|batocera|all|love|port] [device-ip] [password]"
         exit 1
         ;;
 esac

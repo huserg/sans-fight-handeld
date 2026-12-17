@@ -126,3 +126,7 @@ function love.update(_)
         love.event.quit()
     end
 end
+
+if os.getenv("SANS_TRACE") then
+    require("tools.tracer")
+end

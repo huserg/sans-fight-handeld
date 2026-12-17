@@ -80,3 +80,22 @@ describe("Karma drain inertia", function()
         assert_eq(k.hp, 91, "HP unchanged after KR exhausted")
     end)
 end)
+
+describe("Karma bullet hits", function()
+    it("a bullet's karma drops to 2 after it hits when it was >= 3", function()
+        local k = Karma.new(50)
+        local bone = { damage = 1, karma = 6 }
+        k:hitBy(bone)
+        assert_eq(k.kr, 6, "first contact uses the full karma")
+        assert_eq(bone.karma, 2, "bullet karma decayed")
+        k:hitBy(bone)
+        assert_eq(k.kr, 8, "second contact adds only 2")
+    end)
+
+    it("keeps a bullet karma below 3 untouched", function()
+        local k = Karma.new(50)
+        local bone = { damage = 1, karma = 1 }
+        k:hitBy(bone)
+        assert_eq(bone.karma, 1)
+    end)
+end)

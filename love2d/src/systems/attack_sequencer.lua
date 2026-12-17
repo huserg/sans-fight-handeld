@@ -18,6 +18,12 @@ AttackSequencer.__index = AttackSequencer
 -- Safety net against malformed CSV programs (0-delay infinite loops)
 local MAX_LINES_PER_FRAME = 2000
 
+-- SansShake intensity of a blaster firing (Battle.xml).
+local BLAST_SHAKE = 5
+
+-- Width of BoneV and height of BoneH in the original.
+local BONE_THICKNESS = 10
+
 -- Repeated spawns are offset *along the travel axis* (matches the original
 -- BoneVRepeat/BoneHRepeat/PlatformRepeat: X = StartX - cos(Dir*90)*Spacing*i,
 -- Y = StartY - sin(Dir*90)*Spacing*i, with direction 0=right,1=down,2=left,3=up).
@@ -39,8 +45,7 @@ local function spawnSineBones(seq, count, spacing, speed, height)
     local zx1, zy1, zx2, zy2 = cz:getBounds()
 
     local function addBone(x, top, length, direction)
-        if length <= 1 then return end
-        local bone = Bone.new(x, top + length / 2, length, "vertical", 0)
+        local bone = Bone.new(x + BONE_THICKNESS / 2, top + length / 2, length, "vertical", 0)
         local vx = (direction == 0) and speed or -speed
         bone:setVelocity(vx, 0)
         -- No lifetime: layout-edge culling is authoritative (BTS has no timer).
@@ -145,15 +150,14 @@ function AttackSequencer:registerHandlers()
         self.tlPaused = false
     end
 
-    -- Spawn one bone using the original CSV anchoring: vertical bones take x as
-    -- their center and y as the top edge; horizontal bones take x as the left
-    -- edge and y as the center. Bone itself positions from its center.
+    -- CSV x,y is the bone's top-left corner (the original 9-patch anchor).
+    -- Bone itself positions from its center.
     local function spawnBone(orientation, x, y, length, direction, speed, color)
         local cx, cy
         if orientation == "vertical" then
-            cx, cy = x, y + length / 2
+            cx, cy = x + BONE_THICKNESS / 2, y + length / 2
         else
-            cx, cy = x + length / 2, y
+            cx, cy = x + length / 2, y + BONE_THICKNESS / 2
         end
         local bone = Bone.new(cx, cy, length, orientation, color or 0)
 
@@ -211,21 +215,13 @@ function AttackSequencer:registerHandlers()
     end
 
     -- Sound effects
+    -- Sound name is the original audio file name; the optional second
+    -- parameter is its playback rate.
     self.handlers["Sound"] = function(params)
         local soundName = params[1]
-        if soundName then
-            local soundMap = {
-                ["Flash"] = "flash",
-                ["Ding"] = "ding",
-                ["GasterBlaster"] = "gasterBlaster",
-                ["Slam"] = "slam",
-                ["Warning"] = "warning",
-                ["BoneStab"] = "boneStab",
-            }
-            local mappedName = soundMap[soundName]
-            if mappedName then
-                Audio:playSfx(mappedName)
-            end
+        if soundName and soundName ~= "" then
+            local key = soundName:sub(1, 1):lower() .. soundName:sub(2)
+            Audio:playSfx(key, nil, tonumber(params[2]))
         end
     end
 
@@ -246,6 +242,7 @@ function AttackSequencer:registerHandlers()
             )
             -- charge = WAIT duration, blast = beam hold duration (do not conflate).
             blaster:setTiming(chargeTime or 0, blastTime or 0)
+            blaster.onFire = function() self.battle.shake:start(BLAST_SHAKE) end
             self.battle:addEntity(blaster)
         end
     end
@@ -443,8 +440,6 @@ function AttackSequencer:update(dt)
         return
     end
 
-    self.waitTimer = self.waitTimer + dt
-
     local executed = 0
     while self.running and not self.finished and not self.tlPaused do
         local event = self.events[self.pc]
@@ -467,6 +462,11 @@ function AttackSequencer:update(dt)
             print("AttackSequencer: line budget exceeded, possible infinite loop")
             break
         end
+    end
+
+    -- The original Timeline adds dt only after running the lines that are due.
+    if not self.tlPaused then
+        self.waitTimer = self.waitTimer + dt
     end
 end
 

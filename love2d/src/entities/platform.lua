@@ -1,8 +1,9 @@
 -- Platform Entity
 -- A moving surface the player heart can stand on in blue (gravity) mode.
--- Built by tiling a small sprite across the requested width.
+-- Drawn as the original Platform1/Platform2 9-patches.
 
 local Constants = require("src.core.constants")
+local NinePatch = require("src.systems.nine_patch")
 
 -- BTS layout boundary used for direction-aware cull (Battle.xml:4890-4953).
 local LAYOUT_W = Constants.SCREEN_W   -- 640
@@ -15,13 +16,14 @@ local sprites = { loaded = false }
 
 local function loadSprites()
     if sprites.loaded then return end
-    sprites.tile = love.graphics.newImage("assets/sprites/platform1.png")
-    sprites.tile:setFilter("nearest", "nearest")
-    sprites.tileW, sprites.tileH = sprites.tile:getDimensions()
-    -- BTS Platform2: rectangle outline drawn on top of Platform1 body.
-    sprites.outline = love.graphics.newImage("assets/sprites/platform2.png")
-    sprites.outline:setFilter("nearest", "nearest")
-    sprites.outlineW, sprites.outlineH = sprites.outline:getDimensions()
+    -- Platform1 (body) and Platform2 (outline) are 9-patches with 4/4/2/2 margins.
+    local body = love.graphics.newImage("assets/sprites/platform1.png")
+    local outline = love.graphics.newImage("assets/sprites/platform2.png")
+    body:setFilter("nearest", "nearest")
+    outline:setFilter("nearest", "nearest")
+    sprites.tileW, sprites.tileH = body:getDimensions()
+    sprites.body = NinePatch.new(body, 4, 4, 2, 2)
+    sprites.outline = NinePatch.new(outline, 4, 4, 2, 2)
     sprites.loaded = true
 end
 
@@ -96,68 +98,14 @@ function Platform:update(dt)
     end
 end
 
--- Reusable quad for the partial last tile of the body (one per atlas size,
--- cached on the module so we don't allocate a fresh quad every frame).
-local function partialQuad(width)
-    if not sprites.partial then
-        sprites.partial = love.graphics.newQuad(0, 0, width, sprites.tileH,
-            sprites.tile:getDimensions())
-    else
-        sprites.partial:setViewport(0, 0, width, sprites.tileH)
-    end
-    return sprites.partial
-end
-
--- Separate reusable quad for the partial last tile of the outline sprite so
--- it never aliases the body quad.
-local function partialOutlineQuad(width)
-    if not sprites.partialOutline then
-        sprites.partialOutline = love.graphics.newQuad(0, 0, width, sprites.outlineH,
-            sprites.outline:getDimensions())
-    else
-        sprites.partialOutline:setViewport(0, 0, width, sprites.outlineH)
-    end
-    return sprites.partialOutline
-end
-
 function Platform:draw()
     love.graphics.setColor(1, 1, 1)
-    local tw = sprites.tileW
-    -- Snap the origin to integer pixels: with nearest-neighbor filtering a
-    -- fractional position makes neighbouring tiles sample across their edges,
-    -- producing 1px seams/gaps. Tiles are then laid at exact tw multiples so
-    -- they abut perfectly.
-    local ox = math.floor(self.x + 0.5)
-    local oy = math.floor(self.y + 0.5)
-    local total = math.floor(self.width)
-
-    -- Draw body (Platform1) tiles.
-    local drawn = 0
-    while drawn < total do
-        local segment = math.min(tw, total - drawn)
-        if segment >= tw then
-            love.graphics.draw(sprites.tile, ox + drawn, oy)
-        else
-            -- Final partial tile: crop the source to the remaining width.
-            love.graphics.draw(sprites.tile, partialQuad(segment), ox + drawn, oy)
-        end
-        drawn = drawn + tw
-    end
-
-    -- Draw outline overlay (Platform2) at y - 4, matching BTS Battle.xml:2919-2923.
-    -- Uses its own quad cache to avoid sampling the wrong texture.
-    local ow = sprites.outlineW
-    local oyOff = oy - 4
-    drawn = 0
-    while drawn < total do
-        local segment = math.min(ow, total - drawn)
-        if segment >= ow then
-            love.graphics.draw(sprites.outline, ox + drawn, oyOff)
-        else
-            love.graphics.draw(sprites.outline, partialOutlineQuad(segment), ox + drawn, oyOff)
-        end
-        drawn = drawn + ow
-    end
+    -- Integer origin: nearest filtering samples across texel edges otherwise.
+    local x = math.floor(self.x + 0.5)
+    local y = math.floor(self.y + 0.5)
+    sprites.body:draw(x, y, self.width, self.height)
+    -- Platform2 outline sits 4px above the body (Battle.xml:2919-2923).
+    sprites.outline:draw(x, y - 4, self.width, self.height)
 end
 
 return Platform

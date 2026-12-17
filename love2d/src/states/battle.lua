@@ -11,7 +11,8 @@ local Sans = require("src.entities.sans")
 local BattleUI = require("src.ui.battle_ui")
 local Dialogue = require("src.ui.dialogue")
 local Bone = require("src.entities.bone")
-local shouldDamage = require("src.systems.bone_color")
+local Contact = require("src.systems.contact")
+local ScreenShake = require("src.systems.screen_shake")
 local Karma = require("src.systems.karma")
 local AttackSequencer = require("src.systems.attack_sequencer")
 
@@ -86,6 +87,7 @@ function Battle:enter(game)
     -- Karma (KR) model: owns the per-frame contact damage + inertia drain.
     -- HP stays authoritative on game.hp; the model is synced around it.
     self.karma = Karma.new(game.hp)
+    self.shake = ScreenShake.new(function() return love.math.random(0, 1) end)
     -- Battle clock and last-contact-damage timestamp drive the 0.033s gate.
     self.battleClock = 0
     self.lastDamageTime = -1
@@ -462,6 +464,7 @@ function Battle:update(dt, game)
     if self.phase and self.phase.update then
         self.phase:update(dt, self)
     end
+    self.shake:update(dt)
 end
 
 function Battle:draw(game)
@@ -480,7 +483,10 @@ function Battle:draw(game)
     end
 
     if self.phase and self.phase.draw then
+        love.graphics.push()
+        love.graphics.translate(-self.shake.x, -self.shake.y)
         self.phase:draw(self)
+        love.graphics.pop()
     end
 end
 
@@ -597,47 +603,14 @@ function Battle:checkCollisions(dt)
     -- (items/heals mutate game.hp directly between frames).
     self.karma.hp = self.game.hp
 
-    local hx1, hy1, hx2, hy2 = self.playerHeart:getHitbox()
-    local hcx, hcy = (hx1 + hx2) / 2, (hy1 + hy2) / 2
-
     -- Contact damage is gated: at least 0.033s must have passed since the last hit.
-    -- When the gate is open every overlapping bullet deals its damage this frame
-    -- (the original evaluates the gate once per tick, then runs each overlap).
     if self.battleClock - self.lastDamageTime >= 0.033 then
-        local hitThisFrame = false
-        for _, entity in ipairs(self.entities) do
-            local collided = false
-
-            -- Check for beam hitbox (Gaster Blaster)
-            if entity.getBeamHitbox then
-                local beam = entity:getBeamHitbox()
-                if beam then
-                    collided = self:checkBeamCollision(hcx, hcy, beam)
-                end
-            -- Check for regular hitbox
-            elseif entity.getHitbox and entity.damage then
-                local ex1, ey1, ex2, ey2 = entity:getHitbox()
-
-                -- AABB collision check
-                if hx1 < ex2 and hx2 > ex1 and hy1 < ey2 and hy2 > ey1 then
-                    -- Color gating (R6): blue only hurts while the soul is moving,
-                    -- orange only while still, white always. Uses real per-frame
-                    -- soul motion, not a key-press check.
-                    if not shouldDamage(entity.color or 0, self.playerHeart.moved) then
-                        goto continue
-                    end
-                    collided = true
-                end
-            end
-
-            if collided and entity.damage then
-                self.karma:hit(entity.damage, entity.karma or 0)
-                Audio:playSfx("playerDamaged")
-                hitThisFrame = true
-            end
-            ::continue::
+        local hits = Contact.hits({ self.playerHeart:getHitbox() }, self.entities, self.playerHeart.moved)
+        for _, bullet in ipairs(hits) do
+            self.karma:hitBy(bullet)
+            Audio:playSfx("playerDamaged")
         end
-        if hitThisFrame then
+        if #hits > 0 then
             self.lastDamageTime = self.battleClock
         end
     end
@@ -651,38 +624,6 @@ function Battle:checkCollisions(dt)
 end
 
 -- Check collision between point and beam line
-function Battle:checkBeamCollision(px, py, beam)
-    local dx = beam.x2 - beam.x1
-    local dy = beam.y2 - beam.y1
-    local len = math.sqrt(dx * dx + dy * dy)
-
-    if len == 0 then return false end
-
-    -- Normalize
-    dx, dy = dx / len, dy / len
-
-    -- Vector from beam start to point
-    local fx = px - beam.x1
-    local fy = py - beam.y1
-
-    -- Project point onto beam line
-    local proj = fx * dx + fy * dy
-
-    -- Clamp to beam length
-    proj = math.max(0, math.min(len, proj))
-
-    -- Closest point on beam
-    local closestX = beam.x1 + dx * proj
-    local closestY = beam.y1 + dy * proj
-
-    -- Distance from point to closest point
-    local distX = px - closestX
-    local distY = py - closestY
-    local dist = math.sqrt(distX * distX + distY * distY)
-
-    return dist <= beam.width / 2
-end
-
 function Battle:addEntity(entity)
     table.insert(self.entities, entity)
 end

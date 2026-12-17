@@ -17,6 +17,14 @@ local suites = {
     "tests.test_menu_bones",
     "tests.test_bone_stab",
     "tests.test_fight_script",
+    "tests.test_gaster_blaster",
+    "tests.test_contact",
+    "tests.test_audio_tags",
+    "tests.test_sans_head",
+    "tests.test_combat_zone_draw",
+    "tests.test_screen_shake",
+    "tests.test_nine_patch",
+    "tests.test_bone",
 }
 
 local passed, failed = 0, 0

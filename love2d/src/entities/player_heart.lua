@@ -79,16 +79,10 @@ function PlayerHeart.new(combatZone)
     -- axis plus an impact flag: normal blue-mode physics keeps running, so the
     -- soul still falls, jumps and steers perpendicular while it travels (matches
     -- the C2 original, where SansSlam only sets the gravity-axis speed). The
-    -- flag is consumed on wall impact to apply the hit.
+    -- flag is consumed on wall impact.
     self.slammed = false
     self.slamDamage = false
-    self.pendingSlamDamage = false
-
-    -- Invincibility frames
-    self.invincible = false
-    self.invincibleTimer = 0
-    self.invincibleDuration = 1.0
-    self.flashTimer = 0
+    self.slamImpact = nil
 
     -- Karma (KR) display mirror; the battle owns the karma model and keeps
     -- this field in sync each frame for the HP bar.
@@ -126,7 +120,7 @@ function PlayerHeart:resetForAttack()
     self.ridingPlatform = nil
     self.slammed = false
     self.slamDamage = false
-    self.pendingSlamDamage = false
+    self.slamImpact = nil
 end
 
 -- Cardinal gravity unit vectors (right/down/left/up). The original keys these
@@ -144,6 +138,9 @@ local JUMP_KEY = { down = "up", up = "down", left = "right", right = "left" }
 
 -- Slam direction to the gravity direction it establishes (0=right, 1=down,
 -- 2=left, 3=up). C2 Angle = floor(Param0)*90.
+-- Minimum wall impact speed for the slam sound, shake and damage (Battle.xml).
+local SLAM_IMPACT_SPEED = 330
+
 local SLAM_DIRECTION = { [0] = "right", [1] = "down", [2] = "left", [3] = "up" }
 
 -- Slam the soul toward a wall (direction 0=right, 1=down, 2=left, 3=up).
@@ -171,33 +168,12 @@ function PlayerHeart:teleport(x, y)
     self.vy = 0
 end
 
-function PlayerHeart:damage(amount)
-    if self.invincible then
-        return false
-    end
-
-    self.invincible = true
-    self.invincibleTimer = self.invincibleDuration
-
-    return true
-end
-
 -- Squared distance below which the soul is considered stationary this frame.
 local MOVED_EPS_SQ = 0.01
 
 function PlayerHeart:update(dt)
     -- Capture the pre-update position to measure real motion from every source.
     local prevX, prevY = self.x, self.y
-
-    -- Handle invincibility
-    if self.invincible then
-        self.invincibleTimer = self.invincibleTimer - dt
-        self.flashTimer = self.flashTimer + dt
-        if self.invincibleTimer <= 0 then
-            self.invincible = false
-            self.invincibleTimer = 0
-        end
-    end
 
     -- Get input
     local moveX, moveY = Input:getMovement()
@@ -244,6 +220,10 @@ function PlayerHeart:updateBlueMode(dt, moveX, moveY)
     -- Jump key is the d-pad direction opposite gravity (BTS HeartJump).
     local jumpKey = JUMP_KEY[self.gravityDirection] or "up"
 
+    -- Gravity only acts on a soul that was airborne at tick start: on the jump
+    -- tick it still rests on the floor (C2 HeartCheckSolid), so it leaves at full speed.
+    local wasGrounded = self.grounded
+
     -- Jump: ADDITIVE impulse opposite gravity, only when grounded
     if self.grounded and Input:justPressed(jumpKey) then
         self.vx = self.vx - gx * JUMP_STRENGTH
@@ -264,7 +244,7 @@ function PlayerHeart:updateBlueMode(dt, moveX, moveY)
     end
 
     -- Apply the gravity curve while airborne
-    if not self.grounded then
+    if not wasGrounded then
         local g = gravityFor(downSpeed)
         self.vx = self.vx + gx * g * dt
         self.vy = self.vy + gy * g * dt
@@ -338,6 +318,8 @@ end
 function PlayerHeart:checkGroundCollision()
     local ix1, iy1, ix2, iy2 = self.combatZone:getInnerBounds()
     local margin = self.originY
+    local unit = GRAVITY_UNIT[self.gravityDirection]
+    local fallSpeed = math.abs(self.vx * unit[1] + self.vy * unit[2])
 
     self.grounded = false
 
@@ -367,29 +349,26 @@ function PlayerHeart:checkGroundCollision()
         end
     end
 
-    -- A slam resolves the moment the soul reaches the wall it was launched at:
-    -- it pins there and (when SansSlamDamage is on) the battle applies the hit.
+    -- A slam resolves the moment the soul reaches the wall it was launched at.
     if self.grounded and self.slammed then
         self.slammed = false
-        if self.slamDamage then self.pendingSlamDamage = true end
+        if fallSpeed >= SLAM_IMPACT_SPEED then self.slamImpact = fallSpeed end
     end
 end
 
+-- Speed of the last hard slam impact, once; nil when there was none.
+function PlayerHeart:takeSlamImpact()
+    local speed = self.slamImpact
+    self.slamImpact = nil
+    return speed
+end
+
+-- Contact box: the original PlayerHitbox, a 4x4 sprite pinned to the soul.
 function PlayerHeart:getHitbox()
-    -- Return hitbox for collision detection (smaller than visual)
-    local hitboxSize = 4
-    return self.x - hitboxSize, self.y - hitboxSize,
-           self.x + hitboxSize, self.y + hitboxSize
+    return self.x - 2, self.y - 2, self.x + 2, self.y + 2
 end
 
 function PlayerHeart:draw()
-    -- Skip drawing during invincibility flash
-    if self.invincible then
-        if math.floor(self.flashTimer * 10) % 2 == 0 then
-            return
-        end
-    end
-
     -- Set color and rotation based on mode. Red mode has no gravity and keeps
     -- its original point-down look; blue mode rotates the soul along gravity.
     local rotation

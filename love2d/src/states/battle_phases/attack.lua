@@ -23,12 +23,14 @@ function AttackPhase:update(dt, battle)
     battle.playerHeart.platforms = battle:getPlatforms()
     battle.playerHeart:update(dt)
 
-    -- Slam impact damage (when SansSlamDamage was enabled)
-    if battle.playerHeart.pendingSlamDamage then
-        battle.playerHeart.pendingSlamDamage = false
-        if battle.playerHeart:damage(3) then
-            battle.game.hp = battle.game.hp - 3
-            Audio:playSfx("playerDamaged")
+    -- Hard slam impact: sounds, and 1 HP when SansSlamDamage is on (never the last one).
+    local impact = battle.playerHeart:takeSlamImpact()
+    if impact then
+        Audio:playSfx("playerDamaged")
+        Audio:playSfx("slam")
+        battle.shake:start(impact / 90)
+        if battle.playerHeart.slamDamage and battle.game.hp > 1 then
+            battle.game.hp = battle.game.hp - 1
         end
     end
 

@@ -64,12 +64,19 @@ local STATE_FIRE = "fire"
 local STATE_LEAVE = "leave"
 
 -- Original constants
+local SFX_RATE = 1.2                 -- playback rate of every blaster sound
 local FIRE_TIME = 0.1                -- hardcoded flash duration before the beam
-local BEAM_LENGTH = 1000            -- beam spans the screen along the angle
+local BEAM_LENGTH = 1000            -- beam runs forward from the mouth along the angle
 -- Beam centre sits this many pixels in front of the skull (pre-scale). Halved
 -- from 70 when the /2 was removed from beamScale, so the scaled offset
 -- (BEAM_ANCHOR * beamScale) is unchanged across all skull sizes.
 local BEAM_ANCHOR = 35
+-- GasterBlast2 and GasterBlast3: length behind the mouth (pre-scale) and
+-- thickness divisor against GasterBlast1 (Battle.xml beam layout).
+local BEAM_LAYERS = {
+    { length = 5, divisor = 1.25 },
+    { length = 10, divisor = 2 },
+}
 local BEAM_BASE = 35               -- target thickness, scaled (35 * scale)
 local SNAP_DIST = 3                 -- ENTER lerp snaps when this close
 
@@ -86,9 +93,9 @@ function GasterBlaster.new(startX, startY, targetX, targetY, angle, size)
     self.x = self.startX
     self.y = self.startY
 
-    -- Live angle (radians). Ang lerps toward endAng during ENTER.
+    -- Live angle (radians): every blaster spawns at 90 deg and lerps to endAng during ENTER.
     self.endAng = math.rad(angle or 0)
-    self.ang = self.endAng
+    self.ang = math.rad(90)
 
     -- Size enum 0/1/2 -> skull dimensions.
     -- size 0 -> (w 2x, h 1x), 1 -> 2x both, 2 -> 3x both. Never zero-scale.
@@ -136,8 +143,8 @@ function GasterBlaster.new(startX, startY, targetX, targetY, angle, size)
 
     self.dead = false
 
-    -- Charge sfx at creation (matches the original "GasterBlaster" play).
-    Audio:playSfx("gasterBlaster")
+    -- Charge sfx at creation, restarting the previous one (original tag + rate 1.2).
+    Audio:playSfx("gasterBlaster", nil, SFX_RATE, "GasterBlaster")
 
     return self
 end
@@ -226,7 +233,9 @@ function GasterBlaster:updateFire(dt)
         self.beamTimer = 0
         self.baseSize = 0
         self.beamOpacity = 1
-        Audio:playSfx("gasterBlast")
+        Audio:playSfx("gasterBlast", nil, SFX_RATE, "GasterBlast")
+        Audio:playSfx("gasterBlast2", nil, SFX_RATE, "GasterBlast2")
+        if self.onFire then self.onFire() end
     end
 end
 
@@ -280,7 +289,7 @@ function GasterBlaster:beamCenter()
     return self.x + math.cos(self.ang) * s, self.y + math.sin(self.ang) * s
 end
 
--- Hitbox for battle.lua checkBeamCollision: a line along the angle with a
+-- Hitbox for contact.lua: a line along the angle with a
 -- perpendicular half-width. The damage rectangle height is BaseSize*3/4
 -- (matching GasterBlastHit). Returns nil while not damaging (faded out).
 function GasterBlaster:getBeamHitbox()
@@ -291,13 +300,12 @@ function GasterBlaster:getBeamHitbox()
     local cx, cy = self:beamCenter()
     local cos = math.cos(self.ang)
     local sin = math.sin(self.ang)
-    local half = BEAM_LENGTH / 2
 
     return {
-        x1 = cx - cos * half,
-        y1 = cy - sin * half,
-        x2 = cx + cos * half,
-        y2 = cy + sin * half,
+        x1 = cx,
+        y1 = cy,
+        x2 = cx + cos * BEAM_LENGTH,
+        y2 = cy + sin * BEAM_LENGTH,
         width = self.baseSize * 3 / 4
     }
 end
@@ -325,20 +333,21 @@ end
 
 function GasterBlaster:drawBeam()
     local cx, cy = self:beamCenter()
-    local thickness = self.baseSize + self:beamSine()
-    if thickness < 1 then return end
+    local sine = self:beamSine()
+    if self.baseSize + sine < 1 then return end
 
     love.graphics.push()
     love.graphics.translate(cx, cy)
     love.graphics.rotate(self.ang)
-
-    -- Outer beam (full thickness)
     love.graphics.setColor(1, 1, 1, self.beamOpacity)
-    love.graphics.rectangle("fill", -BEAM_LENGTH / 2, -thickness / 2, BEAM_LENGTH, thickness)
 
-    -- Brighter inner core (matches the layered GasterBlast2/3 sprites)
-    love.graphics.setColor(1, 1, 1, self.beamOpacity * 0.9)
-    love.graphics.rectangle("fill", -BEAM_LENGTH / 2, -thickness / 4, BEAM_LENGTH, thickness / 2)
+    -- GasterBlast1 runs from the mouth, GasterBlast2 and 3 taper it back into the skull.
+    love.graphics.rectangle("fill", 0, -(self.baseSize + sine) / 2, BEAM_LENGTH, self.baseSize + sine)
+    for _, layer in ipairs(BEAM_LAYERS) do
+        local t = self.baseSize / layer.divisor + sine
+        local len = layer.length * self.beamScale
+        love.graphics.rectangle("fill", -len, -t / 2, len, t)
+    end
 
     love.graphics.pop()
     love.graphics.setColor(1, 1, 1, 1)

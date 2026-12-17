@@ -42,8 +42,12 @@ function Stubs.install()
     FakeBone.spawned = {}
     FakeBlaster.spawned = {}
 
+    Stubs.sfx = {}
     package.loaded["src.systems.audio"] = {
-        playSfx = function() end,
+        playSfx = function(_, name, volume, pitch, tag)
+            table.insert(Stubs.sfx, { name = name, pitch = pitch, tag = tag })
+        end,
+        stopTag = function() end,
         playMusic = function() end,
         stopMusic = function() end,
         pauseMusic = function() end,
@@ -78,6 +82,7 @@ function Stubs.makeBattle()
 
     local battle = {
         combatZone = zone,
+        shake = { start = function(self, n) self.last = n end },
         playerHeart = {
             x = 320, y = 376, mode = 0,
             setMode = function(self, m) self.mode = m end,

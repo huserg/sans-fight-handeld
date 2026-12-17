@@ -2,6 +2,41 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.5.0] - 2026-12-17
+
+Checked tick by tick against the original with a frame-exact trace harness
+(docs/comparison/TRACE-2026-12-17.md).
+
+### Fixed: gameplay
+
+- Bones are anchored at their top-left corner like the original 9-patches.
+  They sat 5px off on their thin axis, hitbox included.
+- Contact damage hits at most one bone and one beam per tick, with the original
+  4x4 soul hitbox. A bullet worth 3+ karma gives only 2 after its first hit.
+- Attack timeline runs due lines before adding the frame time, so waits end on
+  the original tick.
+- The final's sine corridor works again (`pi` is predefined in the VM).
+- Jumps leave the floor at full speed (no gravity on the jump tick).
+- Gaster Blaster beams start at the mouth instead of extending behind the skull,
+  and blasters spin in from 90 degrees.
+- A slam hits the wall for 1 HP (never the last one) and only at 330 px/s or more.
+
+### Fixed: sound
+
+- Blaster charge and blast restart their previous sound and play at rate 1.2.
+  The blast plays both GasterBlast layers.
+- The `Sound` opcode honours its playback rate.
+- A hard slam plays Slam and PlayerDamaged.
+
+### Fixed: visuals
+
+- Sans's head uses the original frames and order, and BlueEye flickers.
+- The battle box frame is white, as in the original.
+- Screen shake on blasts and hard slams.
+- Gaster beams taper into the skull with the GasterBlast2/3 layers.
+- Platforms and bones are drawn as 9-patches: no seam every 16px, and short
+  bones keep their real length.
+
 ## [2.4.0] - 2026-08-15
 
 ### Fixed — Sans presentation

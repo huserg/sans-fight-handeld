@@ -160,3 +160,56 @@ describe("PlayerHeart blue-mode jump key (BTS HeartJump)", function()
             "pressing 'left' with gravity 'right' must launch the soul (vx < 0, got " .. heart.vx .. ")")
     end)
 end)
+
+describe("PlayerHeart contact hitbox (BTS PlayerHitbox)", function()
+    it("is the original 4x4 box centred on the soul", function()
+        local heart = newHeart()
+        local x1, y1, x2, y2 = heart:getHitbox()
+        assert_eq(x2 - x1, 4, "width")
+        assert_eq(y2 - y1, 4, "height")
+        assert_eq((x1 + x2) / 2, heart.x, "centred x")
+    end)
+end)
+
+describe("PlayerHeart jump start tick", function()
+    it("leaves the floor at the full jump speed: no gravity on the jump tick", function()
+        local heart = newHeart()
+        heart:setMode(Constants.HEARTMODE_BLUE)
+        for _ = 1, 120 do heart:update(1 / 60) end
+        assert_true(heart.grounded, "precondition: grounded")
+        fakeInput.pressed = { up = true }
+        heart:update(1 / 60)
+        fakeInput.pressed = {}
+        assert_eq(heart.vy, -180, "first airborne tick speed")
+    end)
+end)
+
+describe("PlayerHeart slam impact (BTS horizontal/vertical step)", function()
+    it("reports a wall impact at 330 px/s or more", function()
+        local heart = newHeart()
+        heart:setMode(Constants.HEARTMODE_BLUE)
+        heart:setMaxFallSpeed(750)
+        heart:slam(1)
+        local impact
+        for _ = 1, 60 do
+            heart:update(1 / 60)
+            impact = impact or heart:takeSlamImpact()
+        end
+        assert_true(impact and impact >= 330, "impact speed reported")
+        assert_eq(heart:takeSlamImpact(), nil, "reported once")
+    end)
+
+    it("reports nothing for a slow slam", function()
+        local heart = newHeart()
+        heart:setMode(Constants.HEARTMODE_BLUE)
+        heart:setMaxFallSpeed(100)
+        heart.y = 285
+        heart:slam(1)
+        local impact
+        for _ = 1, 60 do
+            heart:update(1 / 60)
+            impact = impact or heart:takeSlamImpact()
+        end
+        assert_eq(impact, nil)
+    end)
+end)

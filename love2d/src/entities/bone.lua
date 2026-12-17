@@ -1,9 +1,10 @@
 -- Bone Entity
 -- Basic bone attack element with horizontal/vertical variants
--- Bones are drawn by repeating a middle segment between two end caps
+-- Bones are drawn as the original BoneV/BoneH 9-patches
 
 local AssetsConfig = require("src.core.assets_config")
 local Constants    = require("src.core.constants")
+local NinePatch    = require("src.systems.nine_patch")
 
 -- BTS layout dimensions: bones are culled at the layout boundary, not an
 -- arbitrary screen-padding box (Battle.xml:4890-4953).
@@ -13,41 +14,23 @@ local LAYOUT_H = Constants.SCREEN_H   -- 480
 local Bone = {}
 Bone.__index = Bone
 
--- Shared sprites (loaded once)
-local sprites = {
-    loaded = false,
-    horizontal = nil,
-    vertical = nil,
-    -- Quads for slicing
-    hQuads = {},
-    vQuads = {}
-}
+-- Shared sprites (loaded once). BoneV and BoneH are 9-patches with 6px end
+-- caps (Layouts/System.xml); the shaft is uniform, so stretching it draws the
+-- same pixels as the original tiling.
+local sprites = { loaded = false }
 
 local function loadSprites()
     if sprites.loaded then return end
 
-    sprites.horizontal = love.graphics.newImage(AssetsConfig.sprites.boneH.path)
-    sprites.vertical = love.graphics.newImage(AssetsConfig.sprites.boneV.path)
-    sprites.horizontal:setFilter("nearest", "nearest")
-    sprites.vertical:setFilter("nearest", "nearest")
-
-    local hW, hH = sprites.horizontal:getDimensions()
-    local vW, vH = sprites.vertical:getDimensions()
-
-    -- Horizontal bone: 24x10, split into left cap (7px), middle (10px), right cap (7px)
-    sprites.hQuads.left = love.graphics.newQuad(0, 0, 7, hH, hW, hH)
-    sprites.hQuads.mid = love.graphics.newQuad(7, 0, 10, hH, hW, hH)
-    sprites.hQuads.right = love.graphics.newQuad(17, 0, 7, hH, hW, hH)
-    sprites.hCapSize = 7
-    sprites.hMidSize = 10
+    local h = love.graphics.newImage(AssetsConfig.sprites.boneH.path)
+    local v = love.graphics.newImage(AssetsConfig.sprites.boneV.path)
+    h:setFilter("nearest", "nearest")
+    v:setFilter("nearest", "nearest")
+    sprites.horizontal = NinePatch.new(h, 6, 6, 0, 0)
+    sprites.vertical = NinePatch.new(v, 0, 0, 6, 6)
+    local _, hH = h:getDimensions()
+    local vW = v:getDimensions()
     sprites.hThickness = hH
-
-    -- Vertical bone: 10x24, split into top cap (7px), middle (10px), bottom cap (7px)
-    sprites.vQuads.top = love.graphics.newQuad(0, 0, vW, 7, vW, vH)
-    sprites.vQuads.mid = love.graphics.newQuad(0, 7, vW, 10, vW, vH)
-    sprites.vQuads.bottom = love.graphics.newQuad(0, 17, vW, 7, vW, vH)
-    sprites.vCapSize = 7
-    sprites.vMidSize = 10
     sprites.vThickness = vW
 
     sprites.loaded = true
@@ -64,7 +47,7 @@ function Bone.new(x, y, length, orientation, color)
 
     -- Orientation and length
     self.orientation = orientation or "vertical"
-    self.length = math.max(length or 24, 14) -- Minimum length = 2 caps
+    self.length = length or 24
 
     -- Calculate dimensions
     if self.orientation == "vertical" then
@@ -162,85 +145,8 @@ function Bone:draw()
         love.graphics.setColor(1, 1, 1)             -- White
     end
 
-    if self.orientation == "vertical" then
-        self:drawVertical()
-    else
-        self:drawHorizontal()
-    end
-end
-
-function Bone:drawVertical()
-    local capSize = sprites.vCapSize
-    local midSize = sprites.vMidSize
-    local thickness = sprites.vThickness
-
-    -- Calculate middle section length
-    local middleLength = self.length - (capSize * 2)
-    local startY = self.y - self.length / 2
-
-    -- Draw top cap
-    love.graphics.draw(sprites.vertical, sprites.vQuads.top,
-        self.x - thickness / 2, startY)
-
-    -- Draw middle sections
-    local currentY = startY + capSize
-    local remaining = middleLength
-    while remaining > 0 do
-        local drawHeight = math.min(remaining, midSize)
-        if drawHeight < midSize then
-            -- Partial quad for last segment
-            local partialQuad = love.graphics.newQuad(0, 7, thickness, drawHeight,
-                sprites.vertical:getDimensions())
-            love.graphics.draw(sprites.vertical, partialQuad,
-                self.x - thickness / 2, currentY)
-        else
-            love.graphics.draw(sprites.vertical, sprites.vQuads.mid,
-                self.x - thickness / 2, currentY)
-        end
-        currentY = currentY + drawHeight
-        remaining = remaining - midSize
-    end
-
-    -- Draw bottom cap
-    love.graphics.draw(sprites.vertical, sprites.vQuads.bottom,
-        self.x - thickness / 2, self.y + self.length / 2 - capSize)
-end
-
-function Bone:drawHorizontal()
-    local capSize = sprites.hCapSize
-    local midSize = sprites.hMidSize
-    local thickness = sprites.hThickness
-
-    -- Calculate middle section length
-    local middleLength = self.length - (capSize * 2)
-    local startX = self.x - self.length / 2
-
-    -- Draw left cap
-    love.graphics.draw(sprites.horizontal, sprites.hQuads.left,
-        startX, self.y - thickness / 2)
-
-    -- Draw middle sections
-    local currentX = startX + capSize
-    local remaining = middleLength
-    while remaining > 0 do
-        local drawWidth = math.min(remaining, midSize)
-        if drawWidth < midSize then
-            -- Partial quad for last segment
-            local partialQuad = love.graphics.newQuad(7, 0, drawWidth, thickness,
-                sprites.horizontal:getDimensions())
-            love.graphics.draw(sprites.horizontal, partialQuad,
-                currentX, self.y - thickness / 2)
-        else
-            love.graphics.draw(sprites.horizontal, sprites.hQuads.mid,
-                currentX, self.y - thickness / 2)
-        end
-        currentX = currentX + drawWidth
-        remaining = remaining - midSize
-    end
-
-    -- Draw right cap
-    love.graphics.draw(sprites.horizontal, sprites.hQuads.right,
-        self.x + self.length / 2 - capSize, self.y - thickness / 2)
+    local patch = self.orientation == "vertical" and sprites.vertical or sprites.horizontal
+    patch:draw(self.x - self.width / 2, self.y - self.height / 2, self.width, self.height)
 end
 
 return Bone

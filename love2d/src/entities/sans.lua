@@ -44,32 +44,22 @@ local ANIMS = {
 local ANIM_FPS = 15
 local DEFAULT_ANIM = "HandDown"
 
--- Head expressions: 34x32 each, 3 cols x 3 rows
-local HEAD_FRAME_W = 34
-local HEAD_FRAME_H = 32
-
 -- The original C2 SansBody is displayed at 2x the native sprite size
 local SCALE = 2
 
--- Expression names mapped to grid positions (col, row)
-local EXPRESSIONS = {
-    neutral = {0, 0},
-    wink = {1, 0},
-    closed = {2, 0},
-    smile = {0, 1},
-    serious = {1, 1},
-    angry = {2, 1},
-    tired = {0, 2},
-    sweat = {1, 2},
-    dark = {2, 2}
+-- Head animations from the original SansHead: 32x30 frames on a 34x32 grid
+-- (1px padding), hotspot bottom centre. BlueEye flickers between two frames.
+local HEAD_W, HEAD_H = 32, 30
+local HEADS = {
+    Default = { { 0, 0 } }, LookLeft = { { 1, 0 } }, Wink = { { 2, 0 } },
+    ClosedEyes = { { 0, 1 } }, NoEyes = { { 1, 1 } },
+    BlueEye = { { 2, 1 }, { 0, 2 } },
+    Tired1 = { { 1, 2 } }, Tired2 = { { 2, 2 } },
 }
 
--- Map CSV animation names to the port's available sprites
-local HEAD_MAP = {
-    Default = "neutral", LookLeft = "neutral", Wink = "wink",
-    ClosedEyes = "closed", NoEyes = "dark", BlueEye = "wink",
-    Tired1 = "tired", Tired2 = "tired",
-}
+local function headCell(col, row)
+    return 1 + col * 34, 1 + row * 32
+end
 
 -- self.y is the historical body center of a 64x70 frame at scale 2; the feet
 -- (frame bottom, the C2 hotspot) sit 56px below it (Sans.new(320,168) puts
@@ -123,13 +113,12 @@ local function loadSprites()
     end
 
     local headW, headH = sprites.head:getDimensions()
-    for name, pos in pairs(EXPRESSIONS) do
-        sprites.headQuads[name] = love.graphics.newQuad(
-            pos[1] * HEAD_FRAME_W,
-            pos[2] * HEAD_FRAME_H,
-            HEAD_FRAME_W, HEAD_FRAME_H,
-            headW, headH
-        )
+    for name, cells in pairs(HEADS) do
+        sprites.headQuads[name] = {}
+        for i, cell in ipairs(cells) do
+            local x, y = headCell(cell[1], cell[2])
+            sprites.headQuads[name][i] = love.graphics.newQuad(x, y, HEAD_W, HEAD_H, headW, headH)
+        end
     end
 
     sprites.loaded = true
@@ -149,7 +138,8 @@ function Sans.new(x, y)
     self.frameIndex = 1
     self.frameTimer = 0
     self.playing = false
-    self.expression = "neutral"
+    self.head = "Default"
+    self.headFrame = 1
 
     -- Idle head sway clock
     self.swayT = 0
@@ -171,12 +161,6 @@ function Sans.new(x, y)
     return self
 end
 
-function Sans:setExpression(expression)
-    if EXPRESSIONS[expression] then
-        self.expression = expression
-    end
-end
-
 function Sans:setVisible(visible)
     self.visible = visible
 end
@@ -188,7 +172,15 @@ end
 -- CSV-facing animation commands -------------------------------------------
 
 function Sans:setHead(name)
-    self.expression = HEAD_MAP[name] or "neutral"
+    self.head = HEADS[name] and name or "Default"
+    self.headFrame = 1
+end
+
+-- Source rectangle of the current head frame in the head sheet.
+function Sans:headRect()
+    local cell = HEADS[self.head][self.headFrame]
+    local x, y = headCell(cell[1], cell[2])
+    return x, y, HEAD_W, HEAD_H
 end
 
 -- Play a body pose animation once at 15 fps, holding its last frame
@@ -218,9 +210,6 @@ end
 
 -- "Idle" / "" / "HeadBob" / "Tired": return to the resting pose
 function Sans:setAnimation(name)
-    if name == "Tired" then
-        self.expression = "tired"
-    end
     self.bodyAnim = DEFAULT_ANIM
     self.frameIndex = 1
     self.playing = false
@@ -259,6 +248,11 @@ end
 
 function Sans:update(dt)
     self.swayT = (self.swayT + dt) % SWAY_PERIOD
+
+    -- Battle.xml: SansHead BlueEye picks floor(random(2)) as its frame every tick.
+    if self.head == "BlueEye" then
+        self.headFrame = math.random(0, 1) + 1
+    end
 
     -- Advance the one-shot pose animation
     if self.playing then
@@ -342,7 +336,7 @@ function Sans:draw()
         local hax, hay = self:headAnchor()
         love.graphics.draw(
             sprites.sweat,
-            hax - 20 * SCALE, hay - (HEAD_FRAME_H + 4) * SCALE,
+            hax - 20 * SCALE, hay - (HEAD_H + 6) * SCALE,
             0,
             SCALE, SCALE
         )
@@ -361,17 +355,14 @@ function Sans:drawHead(x, y, scale)
 
     love.graphics.setColor(1, 1, 1, self.alpha)
 
-    local headQuad = sprites.headQuads[self.expression]
-    if headQuad then
-        love.graphics.draw(
-            sprites.head,
-            headQuad,
-            x, y,
-            0,
-            scale, scale,
-            HEAD_FRAME_W / 2, HEAD_FRAME_H
-        )
-    end
+    love.graphics.draw(
+        sprites.head,
+        sprites.headQuads[self.head][self.headFrame],
+        x, y,
+        0,
+        scale, scale,
+        HEAD_W / 2, HEAD_H
+    )
 end
 
 return Sans

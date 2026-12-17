@@ -39,6 +39,15 @@ function Karma:hit(dmg, karma)
     self.kr = self.kr + (karma or 0)
 end
 
+-- Contact with a bullet: once it has hit, a bullet worth 3+ karma only gives 2
+-- on later contacts (Battle.xml AttackSprite/AttackTiled hit sub-event).
+function Karma:hitBy(bullet)
+    self:hit(bullet.damage, bullet.karma or 0)
+    if (bullet.karma or 0) >= 3 then
+        bullet.karma = 2
+    end
+end
+
 -- Per-frame update: cap KR, clamp KR below HP, then run the tiered drain.
 -- Returns the amount of HP lost to the drain this frame.
 function Karma:update(dt)

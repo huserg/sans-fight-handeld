@@ -21,12 +21,24 @@ describe("AttackSequencer delays", function()
             "0,EndAttack,,\n")
 
         sequencer:update(0.5)
-        assert_eq(#Stubs.FakeBone.spawned, 1, "first bone at 0.5s")
-        sequencer:update(0.2)
-        assert_eq(#Stubs.FakeBone.spawned, 1, "second bone not yet due")
+        assert_eq(#Stubs.FakeBone.spawned, 0, "a frame's time counts from the next frame")
+        sequencer:update(0.3)
+        assert_eq(#Stubs.FakeBone.spawned, 1, "first bone once 0.5s have elapsed")
         sequencer:update(0.1)
         assert_eq(#Stubs.FakeBone.spawned, 2, "second bone 0.3s after first")
         assert_true(sequencer:isFinished())
+    end)
+
+    it("runs due lines before adding the frame time, like the original Timeline", function()
+        Stubs.FakeBone.spawned = {}
+        local sequencer = makeSequencer(
+            "0.5,BoneV,100,300,30,0,180\n" ..
+            "0,EndAttack,,\n")
+        sequencer:update(0.25)
+        sequencer:update(0.25)
+        assert_eq(#Stubs.FakeBone.spawned, 0, "not on the frame that reaches 0.5s")
+        sequencer:update(0.25)
+        assert_eq(#Stubs.FakeBone.spawned, 1, "on the following frame")
     end)
 
     it("executes several zero-delay lines in one frame", function()
@@ -61,8 +73,7 @@ describe("AttackSequencer delays", function()
         end
         assert_true(not sequencer:isFinished(), "not finished before the 7s delay elapses")
 
-        sequencer:update(0.1)
-        sequencer:update(0.1)
+        for _ = 1, 3 do sequencer:update(0.1) end
         assert_true(sequencer:isFinished(), "finished once the 7s delay elapses")
     end)
 end)
@@ -99,7 +110,7 @@ describe("AttackSequencer VM integration", function()
             "0,EndAttack,,\n")
         sequencer:update(0.016)
         assert_eq(#Stubs.FakeBone.spawned, 1)
-        assert_eq(Stubs.FakeBone.spawned[1].x, 250)
+        assert_eq(Stubs.FakeBone.spawned[1].x, 255)
         assert_eq(Stubs.FakeBone.spawned[1].vx, 180)
     end)
 
@@ -132,6 +143,8 @@ describe("AttackSequencer VM integration", function()
             "0,EndAttack,,\n")
         sequencer:update(0.016)
         assert_eq(#Stubs.FakeBone.spawned, 0, "first bone waits its delay")
+        sequencer:update(0.5)
+        assert_eq(#Stubs.FakeBone.spawned, 0, "frame time counts from the next frame")
         sequencer:update(0.5)
         assert_eq(#Stubs.FakeBone.spawned, 1)
         sequencer:update(0.5)
@@ -203,14 +216,16 @@ describe("Real attack files", function()
 end)
 
 describe("Bone anchoring", function()
-    it("anchors vertical bones by their top edge (CSV y is the top, x stays center)", function()
+    -- The original BoneV/BoneH are 9-patches anchored at their top-left corner:
+    -- a 10px-thick bone at x covers x..x+10 (runtime bounding box).
+    it("anchors vertical bones by their top-left corner", function()
         Stubs.FakeBone.spawned = {}
         local sequencer = makeSequencer(
             "0,BoneV,200,300,30,0,180\n" ..
             "0,EndAttack,,\n")
         sequencer:update(0.016)
         assert_eq(#Stubs.FakeBone.spawned, 1)
-        assert_eq(Stubs.FakeBone.spawned[1].x, 200, "x stays the center")
+        assert_eq(Stubs.FakeBone.spawned[1].x, 205, "center x = left 200 + thickness/2")
         assert_eq(Stubs.FakeBone.spawned[1].y, 315, "center y = top 300 + length/2")
     end)
 end)
@@ -223,9 +238,9 @@ describe("Bone repeat", function()
             "0,EndAttack,,\n")
         sequencer:update(0.016)
         assert_eq(#Stubs.FakeBone.spawned, 4, "four bones")
-        assert_eq(Stubs.FakeBone.spawned[1].x, 100, "first at startX")
+        assert_eq(Stubs.FakeBone.spawned[1].x, 105, "first at startX (left edge)")
         -- dir 0: offset runs along -X (original: StartX - cos(0)*spacing*i)
-        assert_eq(Stubs.FakeBone.spawned[4].x, -50, "fourth at startX - 3*spacing")
+        assert_eq(Stubs.FakeBone.spawned[4].x, -45, "fourth at startX - 3*spacing")
         assert_eq(Stubs.FakeBone.spawned[1].y, 215, "y is top edge + height/2")
     end)
 
@@ -236,9 +251,48 @@ describe("Bone repeat", function()
             "0,EndAttack,,\n")
         sequencer:update(0.016)
         assert_eq(#Stubs.FakeBone.spawned, 3, "three bones")
-        assert_eq(Stubs.FakeBone.spawned[1].y, -10, "first at startY (center)")
+        assert_eq(Stubs.FakeBone.spawned[1].y, -5, "first at startY (top edge)")
         -- dir 1: offset runs along -Y (original: StartY - sin(90)*spacing*i)
-        assert_eq(Stubs.FakeBone.spawned[3].y, -376, "third at startY - 2*spacing")
+        assert_eq(Stubs.FakeBone.spawned[3].y, -371, "third at startY - 2*spacing")
         assert_eq(Stubs.FakeBone.spawned[1].x, 230, "x is left edge + width/2")
+    end)
+end)
+
+describe("Sound opcode", function()
+    it("plays the named sound at the given playback rate", function()
+        local sequencer = makeSequencer(
+            "0,Sound,GasterBlaster,1.4\n" ..
+            "0,Sound,Flash,\n" ..
+            "0,EndAttack,,\n")
+        sequencer:update(0.016)
+        assert_eq(Stubs.sfx[1].name, "gasterBlaster")
+        assert_eq(Stubs.sfx[1].pitch, 1.4, "rate from the second parameter")
+        assert_eq(Stubs.sfx[2].name, "flash")
+        assert_eq(Stubs.sfx[2].pitch, nil, "no rate when the parameter is empty")
+    end)
+end)
+
+describe("GasterBlaster opcode", function()
+    it("shakes the screen with intensity 5 when a blaster fires", function()
+        local sequencer, battle = makeSequencer(
+            "0,GasterBlaster,1,100,100,200,200,0,0.5,0.2\n" ..
+            "0,EndAttack,,\n")
+        sequencer:update(0.016)
+        local blaster = Stubs.FakeBlaster.spawned[#Stubs.FakeBlaster.spawned]
+        blaster.onFire()
+        assert_eq(battle.shake.last, 5)
+    end)
+end)
+
+describe("SineBones", function()
+    it("keeps a 1px top bone like the original (cap-only bone)", function()
+        Stubs.FakeBone.spawned = {}
+        local sequencer, battle = makeSequencer(
+            "0,SineBones,1,20,100,1\n" ..
+            "0,EndAttack,,\n")
+        battle.combatZone.getBounds = function() return 133, 251, 508, 391 end
+        sequencer:update(0.016)
+        assert_eq(#Stubs.FakeBone.spawned, 2, "top and bottom bones")
+        assert_eq(Stubs.FakeBone.spawned[1].length, 1)
     end)
 end)

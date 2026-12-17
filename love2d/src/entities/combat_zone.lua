@@ -10,16 +10,6 @@ function CombatZone.new()
     local self = setmetatable({}, CombatZone)
 
     -- Load sprites
-    local zoneCfg = AssetsConfig.sprites.combatZone
-    local borderCfg = AssetsConfig.sprites.combatZoneBorder
-
-    self.zoneImage = love.graphics.newImage(zoneCfg.path)
-    self.borderImage = love.graphics.newImage(borderCfg.path)
-    self.zoneImage:setFilter("nearest", "nearest")
-    self.borderImage:setFilter("nearest", "nearest")
-    -- Cache border sprite dimensions for the per-frame scaled draw (avoids a
-    -- getDimensions round-trip every frame on the handheld).
-    self.borderW, self.borderH = self.borderImage:getDimensions()
 
     -- Default bounds from config
     local uiCfg = AssetsConfig.ui.combatZone
@@ -143,18 +133,15 @@ function CombatZone:draw()
     love.graphics.setColor(0, 0, 0)
     love.graphics.rectangle("fill", self.x1, self.y1, self:getWidth(), self:getHeight())
 
-    -- Draw the red border as four bars (top/bottom/left/right), matching the BTS
-    -- CombatZoneBorder instances. combatzoneborder.png is full red, so scaling the
-    -- whole sprite fills each bar; the white setColor is a pass-through tint.
+    -- White frame: the original CombatZone 9-patch (solid 5px margins). The red
+    -- CombatZoneBorder bars in the original are invisible collision walls.
     love.graphics.setColor(1, 1, 1)
-    local bw, bh = self.borderW, self.borderH
     local w, h = self:getWidth(), self:getHeight()
     local t = self.borderSize
-
-    love.graphics.draw(self.borderImage, self.x1, self.y1, 0, w / bw, t / bh)        -- top
-    love.graphics.draw(self.borderImage, self.x1, self.y2 - t, 0, w / bw, t / bh)    -- bottom
-    love.graphics.draw(self.borderImage, self.x1, self.y1, 0, t / bw, h / bh)        -- left
-    love.graphics.draw(self.borderImage, self.x2 - t, self.y1, 0, t / bw, h / bh)    -- right
+    love.graphics.rectangle("fill", self.x1, self.y1, w, t)
+    love.graphics.rectangle("fill", self.x1, self.y2 - t, w, t)
+    love.graphics.rectangle("fill", self.x1, self.y1, t, h)
+    love.graphics.rectangle("fill", self.x2 - t, self.y1, t, h)
 end
 
 return CombatZone

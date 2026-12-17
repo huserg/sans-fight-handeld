@@ -10,7 +10,8 @@ AttackVM.__index = AttackVM
 
 function AttackVM.new()
     local self = setmetatable({}, AttackVM)
-    self.vars = {}
+    -- The original Timeline seeds TLVars with pi (Timeline.xml).
+    self.vars = { pi = math.pi }
     return self
 end
 

@@ -6,6 +6,7 @@ local AssetsConfig = require("src.core.assets_config")
 local Audio = {
     loaded = false,
     sfx = {},
+    tagged = {},
     music = {},
     currentMusic = nil,
     musicVolume = 0.7,
@@ -43,7 +44,10 @@ function Audio:load()
     self.loaded = true
 end
 
-function Audio:playSfx(name, volume, pitch)
+-- A tag works like the original's audio tag: playing a tagged sound first
+-- stops the sound that last played with that tag.
+function Audio:playSfx(name, volume, pitch, tag)
+    if tag then self:stopTag(tag) end
     if self.muted then return end
     if not self.loaded then self:load() end
 
@@ -56,7 +60,16 @@ function Audio:playSfx(name, volume, pitch)
             clone:setPitch(pitch)
         end
         clone:play()
+        if tag then self.tagged[tag] = clone end
         return clone
+    end
+end
+
+function Audio:stopTag(tag)
+    local sound = self.tagged[tag]
+    if sound then
+        sound:stop()
+        self.tagged[tag] = nil
     end
 end
 

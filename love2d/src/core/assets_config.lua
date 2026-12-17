@@ -76,12 +76,6 @@ local AssetsConfig = {
             width = 16,
             height = 16
         },
-        combatZone = {
-            path = "assets/sprites/combatzone.png"
-        },
-        combatZoneBorder = {
-            path = "assets/sprites/combatzoneborder.png"
-        },
         speechBubble = {
             path = "assets/sprites/speechbubble-sheet0.png",
             frameWidth = 64,
@@ -132,6 +126,10 @@ local AssetsConfig = {
             },
             gasterBlast = {
                 path = "assets/audio/gasterblast.ogg",
+                type = "static"
+            },
+            gasterBlast2 = {
+                path = "assets/audio/gasterblast2.ogg",
                 type = "static"
             },
             slam = {

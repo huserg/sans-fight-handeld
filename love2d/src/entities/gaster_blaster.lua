@@ -80,22 +80,31 @@ local BEAM_LAYERS = {
 local BEAM_BASE = 35               -- target thickness, scaled (35 * scale)
 local SNAP_DIST = 3                 -- ENTER lerp snaps when this close
 
+-- C2 int(): truncation toward zero.
+local function int(v)
+    return v >= 0 and math.floor(v) or math.ceil(v)
+end
+
 function GasterBlaster.new(startX, startY, targetX, targetY, angle, size)
     loadSprites()
 
     local self = setmetatable({}, GasterBlaster)
 
-    self.startX = startX or targetX
-    self.startY = startY or targetY
-    self.endX = targetX
-    self.endY = targetY
+    self.startX = int(startX or targetX)
+    self.startY = int(startY or targetY)
+    self.endX = int(targetX)
+    self.endY = int(targetY)
 
     self.x = self.startX
     self.y = self.startY
 
-    -- Live angle (radians): every blaster spawns at 90 deg and lerps to endAng during ENTER.
-    self.endAng = math.rad(angle or 0)
+    -- Live angle (radians): spawns at 90 deg and lerps to endAng during ENTER, unless it
+    -- spawns on its target, where it faces endAng at once.
+    self.endAng = math.rad(int(angle or 0))
     self.ang = math.rad(90)
+    if self.x == self.endX and self.y == self.endY then
+        self.ang = self.endAng
+    end
 
     -- Size enum 0/1/2 -> skull dimensions.
     -- size 0 -> (w 2x, h 1x), 1 -> 2x both, 2 -> 3x both. Never zero-scale.

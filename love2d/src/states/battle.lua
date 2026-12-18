@@ -10,6 +10,7 @@ local PlayerHeart = require("src.entities.player_heart")
 local Sans = require("src.entities.sans")
 local BattleUI = require("src.ui.battle_ui")
 local SansSpeech = require("src.ui.sans_speech")
+local MenuBones = require("src.systems.menu_bones")
 local Bone = require("src.entities.bone")
 local Contact = require("src.systems.contact")
 local ScreenShake = require("src.systems.screen_shake")
@@ -86,6 +87,7 @@ function Battle:enter(game)
     -- Karma (KR) model: owns the per-frame contact damage + inertia drain.
     -- HP stays authoritative on game.hp; the model is synced around it.
     self.karma = Karma.new(game.hp)
+    self.menuBones = MenuBones.new()
     self.shake = ScreenShake.new(function() return love.math.random(0, 1) end)
     -- Battle clock and last-contact-damage timestamp drive the 0.033s gate.
     self.battleClock = 0
@@ -151,7 +153,6 @@ function Battle:startBattle()
 
     if mode == Constants.MODE_NORMAL or mode == Constants.MODE_PRACTICE then
         self.turnManager = TurnManager.new(function(n) return love.math.random(1, n) end)
-        self.sansAsleep = false
         self.musicStarted = false
         if mode == Constants.MODE_PRACTICE then
             self:startMusic()
@@ -226,19 +227,7 @@ function Battle:onAttackFinished()
         self.sans:setHead("Default")
         self.sans:setTorso("Default")
         if self.turnManager:isOver() then
-            -- sans_final has just finished; mark Sans as asleep so the
-            -- finishing player turn lets FIGHT connect.
-            -- BTS Battle.xml:1405-1417: at the end of sans_final Sans switches to
-            -- the Tired pose / Tired2 head, all audio stops, and he says
-            -- "huff... puff..." before the finishing FIGHT lands.
-            self.sansAsleep = true
-            Audio:stopMusic()
-            if self.sans then
-                self.sans:setAnimation("Tired")
-                self.sans:setHead("Tired2")
-            end
-            self:showSansText("huff... puff...")
-            self:setPhase("player_turn")
+            self:setPhase("ending_victory")
         else
             -- Battle.xml EndAttack: megalovania starts after the intro, the break pauses it.
             local tm = self.turnManager
@@ -257,11 +246,6 @@ end
 function Battle:onPlayerActionDone()
     if self.pendingEnding == "dunked" then
         self:triggerDunked()
-        return
-    end
-    -- After sans_final the finishing menu loops without loading any attack.
-    if self.sansAsleep then
-        self:setPhase("player_turn")
         return
     end
     self:startNextAttack()
@@ -288,10 +272,6 @@ function Battle:triggerDunked()
     self:setPhase("ending_dunked")
 end
 
--- Trigger the victory ending.
-function Battle:triggerVictory()
-    self:setPhase("ending_victory")
-end
 
 function Battle:checkGameOver()
     if self.game.hp <= 0 then
@@ -378,12 +358,19 @@ function Battle:update(dt, game)
         self.battleUI:update(dt, self.game.hp, self.game.maxHp, self.playerHeart.karma)
     end
 
+    self.battleClock = self.battleClock + dt
     if self.phase and self.phase.update then
         self.phase:update(dt, self)
     end
+    if self.karma and (self.phaseName == "attack" or self.phaseName == "player_turn"
+            or self.phaseName == "action_resolve") then
+        self:updateMenuBones(dt)
+        self:drainKarma(dt)
+    end
     -- After the timeline, like the original: the first bubble uses the layout feet.
     if self.sans and self.combatZone then
-        self.sans:standOn(self.combatZone.targetY1)
+        -- During SansRepeat the feet follow the zone's current top, not its target.
+        self.sans:standOn(self.sans:isScrolling() and self.combatZone.y1 or self.combatZone.targetY1)
     end
     self.shake:update(dt)
 end
@@ -486,6 +473,7 @@ function Battle:drawArena()
     -- Foreground pass: blasters render above the UI (BTS CombatZone z=507 > Buttons z=384).
     -- Scissor is guaranteed clear here; reset it explicitly before this pass.
     love.graphics.setScissor()
+    self.menuBones:draw()
     for _, entity in ipairs(self.entities) do
         if entity.foreground and entity.draw then
             entity:draw()
@@ -513,9 +501,7 @@ end
 -- Per-frame contact damage + KR inertia, matching the original model
 -- (Battle.xml: DamagePlayer + KR cap/clamp/drain). No invincibility frames:
 -- a single 0.033s gate throttles how often overlapping bullets can deal damage.
-function Battle:checkCollisions(dt)
-    dt = dt or 0
-    self.battleClock = self.battleClock + dt
+function Battle:checkCollisions()
 
     -- Keep the karma model's HP in sync with the authoritative game.hp
     -- (items/heals mutate game.hp directly between frames).
@@ -533,10 +519,26 @@ function Battle:checkCollisions(dt)
         end
     end
 
-    -- Per-frame KR cap / clamp / inertia drain.
-    self.karma:update(dt)
+    self.game.hp = self.karma.hp
+    self.playerHeart.karma = self.karma.kr
+end
 
-    -- Sync back: game.hp stays authoritative, playerHeart.karma drives the HP bar.
+-- Menu bones move and hit in the menu and keep going into the next attack until they leave.
+function Battle:updateMenuBones(dt)
+    if not self.menuBones:isActive() then return end
+    self.menuBones:update(dt)
+    self.karma.hp = self.game.hp
+    if self.menuBones:checkCollision(self.playerHeart, self.karma,
+            self.battleClock, self.lastDamageTime, not self.hideHeart) then
+        self.lastDamageTime = self.battleClock
+    end
+    self.game.hp = self.karma.hp
+end
+
+-- Battle.xml PlayerDamage: KR drains every tick, menus included.
+function Battle:drainKarma(dt)
+    self.karma.hp = self.game.hp
+    self.karma:update(dt)
     self.game.hp = self.karma.hp
     self.playerHeart.karma = self.karma.kr
 end

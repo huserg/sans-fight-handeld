@@ -98,6 +98,10 @@ local DODGE_SLIDE_TIME = 0.4
 local DODGE_HOLD_TIME = 1.1
 
 -- Horizontal bounds for moveTo / scroll wrap (native combat-area coordinates).
+local SCROLL_START_SPEED = -900
+local SCROLL_ACCEL = 45
+local SCROLL_WRAP_LEFT, SCROLL_WRAP_TO = -100, 740
+
 local SANS_X_MIN = -60
 local SANS_X_MAX = 700
 
@@ -189,9 +193,8 @@ function Sans.new(x, y)
     self.alpha = 1
     self.showSweat = false
 
-    -- Horizontal scroll (SansRepeat)
-    self.scrolling = false
-    self.scrollSpeed = 120
+    -- Horizontal run (SansRepeat)
+    self.xSpeed = 0
 
     return self
 end
@@ -266,17 +269,22 @@ end
 -- Reset transient pose/scroll state so nothing leaks between attacks (e.g. a
 -- SansRepeat without a matching SansEndRepeat leaving Sans drifting forever).
 function Sans:resetForAttack()
-    self.scrolling = false
+    self.xSpeed = 0
     self.dodgeState = 0
     self.x = clampX(self.x)
 end
 
+-- Battle.xml SansRepeat / SansEndRepeat: Sans runs left, gaining 45 px/s each second.
 function Sans:startScroll()
-    self.scrolling = true
+    self.xSpeed = SCROLL_START_SPEED
 end
 
 function Sans:stopScroll()
-    self.scrolling = false
+    self.xSpeed = 0
+end
+
+function Sans:isScrolling()
+    return self.xSpeed ~= 0
 end
 
 -- FIGHT swing dodge (BTS DodgeState 1); Sans slides aside and back on his own
@@ -340,10 +348,13 @@ function Sans:update(dt)
         end
     end
 
-    -- Scroll horizontally across the screen, wrapping around
-    if self.scrolling then
-        self.x = self.x + self.scrollSpeed * dt
-        if self.x > SANS_X_MAX then self.x = SANS_X_MIN end
+    if self.xSpeed ~= 0 then
+        self.x = self.x + self.xSpeed * dt
+        self.xSpeed = self.xSpeed - SCROLL_ACCEL * dt
+        if self.x < SCROLL_WRAP_LEFT then
+            self.x = SCROLL_WRAP_TO
+            self.torso = (math.random(1, 4) == 4) and "Shrug" or "Default"
+        end
     end
 end
 

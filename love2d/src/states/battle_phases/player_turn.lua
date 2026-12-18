@@ -13,7 +13,6 @@ local BattleMenu   = require("src.ui.battle_menu")
 local BoxText      = require("src.ui.box_text")
 local DamageNumber = require("src.ui.damage_number")
 local Fonts        = require("src.ui.fonts")
-local MenuBones    = require("src.systems.menu_bones")
 
 -- Soul-as-cursor positions. In BTS the PlayerHeart snaps to the selected
 -- button's "Heart" image point (0.145x110, 0.5x42 -> +16/+21), and in
@@ -28,6 +27,7 @@ local SOUL_ITEM_DY   = 12
 -- Sub-menu grid (Battle.xml CreateMenuItem calls): 2 columns x 2 rows.
 local GRID_X0, GRID_DX = 64, 256
 local GRID_Y0, GRID_DY = 272, 32
+local ITEM_TEXT_DX = 32
 local PAGE_LABEL_X, PAGE_LABEL_Y = 384, 336
 
 -- Wide zone bounds matching the dialogue-box area (same as C2 original).
@@ -63,7 +63,6 @@ local SWING_MISS_DELAY = 1.0
 local SWING_TOTAL_TIME = 1.9
 
 -- Delay after the final connecting hit before the victory transition.
-local FINAL_HIT_DELAY = 0.6
 
 local PlayerTurn = {}
 
@@ -75,8 +74,7 @@ function PlayerTurn:enter(battle)
     -- Widen the combat zone instantly.
     battle.combatZone:setSize(WIDE_X1, WIDE_Y1, WIDE_X2, WIDE_Y2)
 
-    self.menuBones = self.menuBones or MenuBones.new()
-    self.menuBones:configure(battle.turnManager and battle.turnManager.hitAttempts or 0)
+    battle.menuBones:configure(battle.turnManager and battle.turnManager.hitAttempts or 0)
 
     -- The soul is always the menu cursor during the player turn (BTS
     -- MenuState positioning); it is hidden only while the target board is up.
@@ -86,10 +84,7 @@ function PlayerTurn:enter(battle)
         battle.playerHeart:setMode(Constants.HEARTMODE_RED)
     end
 
-    -- The finishing turn keeps "huff... puff..." up through the menu (Battle.xml:1414-1417).
-    if not battle.sansAsleep then
-        battle.speech:hide()
-    end
+    battle.speech:hide()
 
     -- Fresh menu each turn so cursor always starts at FIGHT.
     -- Pass the battle-level items table so the inventory persists across turns.
@@ -113,7 +108,6 @@ function PlayerTurn:enter(battle)
     self.swingEndTime   = 0
     self.missSpawned    = false
     self.swingDone      = false
-    self.isFinalHit     = false
 
     -- Strike animation state.
     self.strikeTimer = -1   -- < 0 means inactive
@@ -155,12 +149,11 @@ local DEFAULT_X1, DEFAULT_Y1, DEFAULT_X2, DEFAULT_Y2 = 33, 251, 608, 391
 function PlayerTurn:exit(battle)
     battle.hideHeart = false
     battle.combatZone:setSize(DEFAULT_X1, DEFAULT_Y1, DEFAULT_X2, DEFAULT_Y2)
-    -- BTS MenuState 0: buttons revert to Default and menu bones clear when the
-    -- turn ends / an attack starts (Battle.xml:2657-2671, MenuBonesOff).
+    -- BTS MenuState 0: buttons revert to Default, StartAttack calls MenuBonesOff.
     if battle.battleUI.setSelectedButton then
         battle.battleUI:setSelectedButton(nil)
     end
-    if self.menuBones then self.menuBones:clear() end
+    battle.menuBones:stop()
 end
 
 -- ---------------------------------------------------------------------------
@@ -170,6 +163,12 @@ end
 -- Grid cell top-left for a sub-menu entry index (1-based within the page).
 local function gridCell(i0)
     return GRID_X0 + (i0 % 2) * GRID_DX, GRID_Y0 + math.floor(i0 / 2) * GRID_DY
+end
+
+-- Entry text origin: Menus.xml CreateMenuItem draws its text at MenuItem.X + 32.
+function PlayerTurn.itemTextPos(i0)
+    local gx, gy = gridCell(i0)
+    return gx + ITEM_TEXT_DX, gy
 end
 
 -- Snap the soul to the current cursor position (button or sub-menu entry).
@@ -211,23 +210,6 @@ function PlayerTurn:update(dt, battle)
     battle.sans:update(dt)
     battle.speech:update(dt)
 
-    -- Menu bones: update geometry and apply contact damage to the soul cursor.
-    -- Runs every frame the menu is up, matching BTS where the menu bones
-    -- persist until StartAttack/MenuBonesOff.
-    if self.menuBones and self.menuBones:isActive() then
-        self.menuBones:update(dt)
-        battle.battleClock = (battle.battleClock or 0) + dt
-        battle.karma.hp = battle.game.hp
-        local hit = self.menuBones:checkCollision(
-            battle.playerHeart, battle.karma,
-            battle.battleClock, battle.lastDamageTime or -1, not battle.hideHeart)
-        if hit then battle.lastDamageTime = battle.battleClock end
-        battle.karma:update(dt)
-        battle.game.hp = battle.karma.hp
-        battle.playerHeart.karma = battle.karma.kr
-        battle:checkGameOver()
-    end
-
     -- In-box flavor text typewriter.
     self.boxText:update(dt)
 
@@ -245,22 +227,17 @@ function PlayerTurn:update(dt, battle)
     end
 
     -- Post-swing timeline: the dodge MISS appears mid-dodge, then the next
-    -- attack (or the victory) starts once Sans has slid back.
+    -- attack starts once Sans has slid back.
     if self.swingDone then
         self.swingClock = self.swingClock + dt
-        if not self.isFinalHit and not self.missSpawned
+        if not self.missSpawned
         and self.swingClock >= SWING_MISS_DELAY then
             self.missSpawned = true
             battle:addEntity(DamageNumber.new("MISS", DODGE_MISS_X, DODGE_MISS_Y, 1.5))
         end
         if self.swingClock >= self.swingEndTime then
             self.swingDone = false
-            if self.isFinalHit then
-                self.isFinalHit = false
-                battle:triggerVictory()
-            else
-                battle:onPlayerActionDone()
-            end
+            battle:onPlayerActionDone()
         end
         return
     end
@@ -365,12 +342,6 @@ function PlayerTurn:isSpareMoment(battle)
     return battle.turnManager ~= nil and battle.turnManager:isSpare()
 end
 
--- Return true when Sans is asleep (sans_final has already played), meaning
--- the next FIGHT swing connects and triggers victory.
-local function isFinalTurn(battle)
-    return battle.sansAsleep == true
-end
-
 -- Called when confirm is pressed while the target board is active.
 function PlayerTurn:doSwing(battle)
     self.targetActive = false
@@ -381,23 +352,14 @@ function PlayerTurn:doSwing(battle)
     self.strikeTimer  = 0
     Audio:playSfx("playerFight")
 
-    if isFinalTurn(battle) then
-        -- Final turn: the hit connects. Transition to the victory ending
-        -- after a short pause so the player can see the damage number.
-        battle:addEntity(DamageNumber.new("9999", battle.sans.x, battle.sans.y - 40))
-        self.isFinalHit = true
-        self.swingEndTime = FINAL_HIT_DELAY
-    else
-        -- All other turns: Sans dodges the swing (slides aside and back) and
-        -- the MISS appears mid-dodge (see the swingDone timeline in update).
-        -- Battle.xml DodgeState 3: a completed swing counts toward HitAttempts.
-        if battle.turnManager then
-            battle.turnManager:onFight()
-        end
-        battle.sans:dodge()
-        self.isFinalHit = false
-        self.swingEndTime = SWING_TOTAL_TIME
+    -- Sans dodges the swing (slides aside and back) and the MISS appears mid-dodge
+    -- (see the swingDone timeline in update).
+    -- Battle.xml DodgeState 3: a completed swing counts toward HitAttempts.
+    if battle.turnManager then
+        battle.turnManager:onFight()
     end
+    battle.sans:dodge()
+    self.swingEndTime = SWING_TOTAL_TIME
 
     self.swingDone   = true
     self.swingClock  = 0
@@ -440,11 +402,6 @@ function PlayerTurn:draw(battle)
             0, STRIKE_SCALE, STRIKE_SCALE)
     end
 
-    -- Menu bones over the menu/UI (bottom bones overlay the button row).
-    if self.menuBones and self.menuBones:isActive() then
-        self.menuBones:draw()
-    end
-
     love.graphics.setColor(1, 1, 1, 1)
 end
 
@@ -477,8 +434,8 @@ function PlayerTurn:drawSubMenu()
     local page = (self.menu.level == "item") and self.menu:itemPage() or 0
     local first = page * perPage + 1
     for i = first, math.min(first + perPage - 1, #opts) do
-        local gx, gy = gridCell((i - first))
-        Fonts.default:draw("* " .. opts[i].label, gx, gy, "left")
+        local tx, ty = PlayerTurn.itemTextPos(i - first)
+        Fonts.default:draw("* " .. opts[i].label, tx, ty, "left")
     end
 
     -- Page label for the paged inventory (Battle.xml:2337-2356).

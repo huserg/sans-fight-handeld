@@ -89,6 +89,15 @@ function SpriteFont:draw(text, x, y, align, maxWidth)
     align = align or "left"
     text = tostring(text)
 
+    if text:find("\n", 1, true) then
+        local lineY = y
+        for line in (text .. "\n"):gmatch("(.-)\n") do
+            self:draw(line, x, lineY, align, maxWidth)
+            lineY = lineY + self:getHeight()
+        end
+        return
+    end
+
     local textWidth = self:getWidth(text)
     local startX = x
 
@@ -167,5 +176,7 @@ function Fonts:load()
 
     self.loaded = true
 end
+
+Fonts.SpriteFont = SpriteFont
 
 return Fonts

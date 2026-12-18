@@ -42,3 +42,17 @@ describe("NinePatch shorter than its margins", function()
         assert_eq(table.concat(ys, ","), "100,99", "top cap at y, bottom cap at y+h-6")
     end)
 end)
+
+describe("NinePatch tiled", function()
+    it("tiles the shaft between unscaled caps (BoneStabV: 12x24, caps 6, Tile)", function()
+        local patch = NinePatch.new({ getDimensions = function() return 12, 24 end }, 0, 0, 6, 6, "tile")
+        draws = {}
+        patch:draw(0, 0, 12, 40)
+        local pieces = {}
+        for _, d in ipairs(draws) do
+            assert_eq(d.sx .. "," .. d.sy, "1,1", "no scaling")
+            pieces[#pieces + 1] = string.format("%g:%g+%g", d.y, d.q.y, d.q.h)
+        end
+        assert_eq(table.concat(pieces, " "), "0:0+6 6:6+12 18:6+12 30:6+4 34:18+6")
+    end)
+end)

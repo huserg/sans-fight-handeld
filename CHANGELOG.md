@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.7.0] - 2026-12-18
+
+### Changed
+
+- The ending follows the original: after the final attack the menu stays off,
+  Sans says "huff... puff..." then "alright, i guess you win." and the game
+  returns to the main menu. The extra FIGHT turn and the 9999 hit are gone.
+
+### Fixed: gameplay
+
+- Karma keeps draining during the menu turn, as in the original.
+- Menu bones keep moving and hitting across the whole battle loop, and the left
+  one swings on the original timing (sine in degrees). They leave the screen
+  when the attack starts instead of vanishing.
+- Gaster blasters that spawn on their target face it at once. In the multi
+  attacks they no longer turn from 90 degrees first, which delayed their shots.
+- Blaster positions and angles are truncated to integers like the original.
+
+### Fixed: visuals
+
+- The final attack's side-scroller: Sans runs left at the original speed,
+  speeding up, and wraps from the left edge back to the right.
+- Bone stabs are drawn as long bones tiled between their caps, and the warning
+  is one red frame instead of a grid of small squares.
+- Sub-menu entries start 32px right of the soul, so it no longer covers the
+  asterisk.
+- Line breaks in Sans's bubble and other sprite-font text start a new line.
+
 ## [2.6.1] - 2026-12-18
 
 ### Fixed

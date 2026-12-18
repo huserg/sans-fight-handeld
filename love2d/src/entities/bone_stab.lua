@@ -8,6 +8,7 @@
 
 local AssetsConfig = require("src.core.assets_config")
 local Audio = require("src.systems.audio")
+local NinePatch = require("src.systems.nine_patch")
 
 local BoneStab = {}
 BoneStab.__index = BoneStab
@@ -21,21 +22,12 @@ local function loadSprites()
     sprites.v = love.graphics.newImage(AssetsConfig.sprites.boneStabV.path)
     for _, img in pairs({ sprites.warn, sprites.h, sprites.v }) do
         img:setFilter("nearest", "nearest")
-        img:setWrap("repeat", "repeat")
     end
+    -- System.xml 9-patch settings: stretched warning frame, bones tiled between their caps.
+    sprites.warnPatch = NinePatch.new(sprites.warn, 4, 4, 4, 4)
+    sprites.vPatch = NinePatch.new(sprites.v, 0, 0, 6, 6, "tile")
+    sprites.hPatch = NinePatch.new(sprites.h, 6, 6, 0, 0, "tile")
     sprites.loaded = true
-end
-
--- Tile an image over a w x h rect (C2 NinePatch fill). Quads are cached per
--- entity to avoid per-frame allocations on the handheld.
-local function drawTiled(self, img, x, y, w, h)
-    if w <= 0 or h <= 0 then return end
-    local iw, ih = img:getDimensions()
-    if not self.quad or self.quadW ~= w or self.quadH ~= h or self.quadImg ~= img then
-        self.quad = love.graphics.newQuad(0, 0, w, h, iw, ih)
-        self.quadW, self.quadH, self.quadImg = w, h, img
-    end
-    love.graphics.draw(img, self.quad, x, y)
 end
 
 function BoneStab.new(combatZone, direction, distance, warnTime, stayTime)
@@ -131,12 +123,12 @@ function BoneStab:draw()
     love.graphics.setColor(1, 1, 1)
     if self.phase == "warn" then
         local x, y, w, h = self:getWarnRect()
-        drawTiled(self, sprites.warn, x, y, w, h)
+        sprites.warnPatch:draw(x, y, w, h)
     else
         local bx1, by1, bx2, by2 = self:getBodyRect()
         local vertical = (self.direction == 1 or self.direction == 3)
-        local tile = vertical and sprites.v or sprites.h
-        drawTiled(self, tile, bx1, by1, bx2 - bx1, by2 - by1)
+        local patch = vertical and sprites.vPatch or sprites.hPatch
+        patch:draw(bx1, by1, bx2 - bx1, by2 - by1)
     end
 end
 

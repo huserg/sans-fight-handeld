@@ -83,6 +83,7 @@ function MenuBones:reset()
     self.bottomTimer = 0
     self.bottomAlternate = 0 -- alternates the button pair each spawn wave
     self.leftTimer   = 0
+    self.leftLeaving = false
 end
 
 -- Configure which bones are active for this player turn, from HitAttempts.
@@ -109,9 +110,15 @@ function MenuBones:clear()
     self:reset()
 end
 
--- True when any menu bone is active for the current turn.
+-- MenuBonesOff: no more bottom waves, and the left bone goes once it swings back past x -8.
+function MenuBones:stop()
+    self.spawnBottom = false
+    self.leftLeaving = true
+end
+
+-- True while any menu bone exists or will spawn.
 function MenuBones:isActive()
-    return self.hasLeft or self.spawnBottom
+    return self.hasLeft or self.spawnBottom or #self.bones > 0
 end
 
 -- ---------------------------------------------------------------------------
@@ -123,7 +130,7 @@ function MenuBones:update(dt)
     if self.hasLeft and self.leftBone then
         self.leftTimer = self.leftTimer + dt
         local newX = LEFT_OSC_BASE
-            + math.abs(math.sin(600 * self.leftTimer / math.pi)) * LEFT_OSC_AMP
+            + math.abs(math.sin(math.rad(600 * self.leftTimer / math.pi))) * LEFT_OSC_AMP
         -- BTS asymmetry (Battle.xml 6201): while bone.X > 64, Timer is decremented
         -- by an extra dt*0.72 each frame, causing the bone to dwell longer on the
         -- left side of its swing.
@@ -131,6 +138,13 @@ function MenuBones:update(dt)
             self.leftTimer = self.leftTimer - dt * 0.72
         end
         self.leftBone.x = newX
+        if self.leftLeaving and newX <= -8 then
+            for i, bone in ipairs(self.bones) do
+                if bone == self.leftBone then table.remove(self.bones, i) break end
+            end
+            self.hasLeft = false
+            self.leftBone = nil
+        end
         -- Y is fixed at LEFT_Y (set at spawn); no per-frame write needed.
     end
 

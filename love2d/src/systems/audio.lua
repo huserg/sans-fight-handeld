@@ -107,6 +107,13 @@ function Audio:stopMusic()
     end
 end
 
+-- Battle.xml "Stop all": silences music and every sound effect.
+function Audio:stopAll()
+    love.audio.stop()
+    self.currentMusic = nil
+    self.tagged = {}
+end
+
 function Audio:pauseMusic()
     if self.currentMusic then
         self.currentMusic:pause()

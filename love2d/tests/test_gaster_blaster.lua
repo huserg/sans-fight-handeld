@@ -54,6 +54,17 @@ describe("GasterBlaster entry", function()
         b:update(1 / 60)
         assert_near(math.deg(b.ang), 75, 0.01, "after one tick (1/6 of the gap)")
     end)
+
+    it("faces its end angle at once when spawned on its target (Battle.xml GasterBlaster)", function()
+        local b = GasterBlaster.new(189, 246, 189, 246, 180, 1)
+        assert_near(math.deg(b.ang), 180, 1e-9, "spawn angle")
+    end)
+
+    it("truncates position and angle to integers like int(Param)", function()
+        local b = GasterBlaster.new(10.7, 20.9, 100.6, 200.2, 45.8, 1)
+        assert_eq(b.x .. "," .. b.y .. "," .. b.endX .. "," .. b.endY, "10,20,100,200")
+        assert_near(math.deg(b.endAng), 45, 1e-9, "end angle")
+    end)
 end)
 
 describe("GasterBlaster sounds (Battle.xml)", function()

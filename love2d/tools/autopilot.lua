@@ -111,8 +111,8 @@ function love.update(_)
 
     if not started then return end
 
-    -- Keep the soul alive in sequence modes so the whole fight can be reviewed
-    if mode and Game.state == "battle" then
+    -- Keep the soul alive so the whole run can be reviewed
+    if Game.state == "battle" then
         Game.hp = Game.maxHp
         local tm = Game.currentState and Game.currentState.turnManager
         if startHitAttempts and tm and tm.hitAttempts < startHitAttempts then

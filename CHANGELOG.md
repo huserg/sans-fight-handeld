@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.7.2] - 2026-12-18
+
+### Fixed
+
+- The menu reopens on the button chosen last turn (ITEM after a heal), as in the
+  original, instead of always on FIGHT.
+- Sans's sweat shows one level frame on top of his skull. The whole sprite sheet
+  of three frames was drawn above the head, doubling its outline.
+
 ## [2.7.1] - 2026-12-18
 
 ### Fixed

@@ -48,9 +48,9 @@ end
 -- Constructor.
 -- @param items  optional shared item table (from battle.items); when nil, a
 --               fresh default inventory is used so standalone instances work.
-function BattleMenu.new(items)
+function BattleMenu.new(items, selected)
     local self = setmetatable({}, BattleMenu)
-    self.selected  = 1        -- root cursor (1=FIGHT, 2=ACT, 3=ITEM, 4=MERCY)
+    self.selected  = selected or 1  -- root cursor (1=FIGHT, 2=ACT, 3=ITEM, 4=MERCY)
     self.level     = "root"   -- current menu depth
     self.subCursor = 1        -- cursor within the active sub-menu
     self.items     = items or BattleMenu.defaultItems()

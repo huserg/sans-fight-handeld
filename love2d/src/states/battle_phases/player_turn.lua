@@ -86,9 +86,8 @@ function PlayerTurn:enter(battle)
 
     battle.speech:hide()
 
-    -- Fresh menu each turn so cursor always starts at FIGHT.
-    -- Pass the battle-level items table so the inventory persists across turns.
-    self.menu = BattleMenu.new(battle.items)
+    -- BTS never resets the root cursor between turns.
+    self.menu = BattleMenu.new(battle.items, battle.menuButton)
     self:syncButtonHighlight(battle)
 
     -- In-box flavor text (Battle.xml EndAttack InfoText), typed while the menu is at root level.
@@ -147,6 +146,7 @@ end
 local DEFAULT_X1, DEFAULT_Y1, DEFAULT_X2, DEFAULT_Y2 = 33, 251, 608, 391
 
 function PlayerTurn:exit(battle)
+    battle.menuButton = self.menu.selected
     battle.hideHeart = false
     battle.combatZone:setSize(DEFAULT_X1, DEFAULT_Y1, DEFAULT_X2, DEFAULT_Y2)
     -- BTS MenuState 0: buttons revert to Default, StartAttack calls MenuBonesOff.

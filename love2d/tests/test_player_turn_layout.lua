@@ -10,4 +10,15 @@ describe("PlayerTurn sub-menu layout", function()
         x, y = PlayerTurn.itemTextPos(3)
         assert_eq(x .. "," .. y, "352,304")
     end)
+    it("remembers the root button for the next turn", function()
+        local battle = {
+            combatZone = { setSize = function() end },
+            battleUI = {},
+            menuBones = { stop = function() end },
+        }
+        local turn = setmetatable({ menu = { selected = 3 } }, { __index = PlayerTurn })
+        turn:exit(battle)
+        assert_eq(battle.menuButton, 3)
+    end)
+
 end)

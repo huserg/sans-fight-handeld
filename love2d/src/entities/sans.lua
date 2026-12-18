@@ -75,6 +75,7 @@ local SCALE = 2
 -- Head animations from the original SansHead: 32x30 frames on a 34x32 grid
 -- (1px padding), hotspot bottom centre. BlueEye flickers between two frames.
 local HEAD_W, HEAD_H = 32, 30
+local SWEAT_W, SWEAT_H = 32, 9
 local HEADS = {
     Default = { { 0, 0 } }, LookLeft = { { 1, 0 } }, Wink = { { 2, 0 } },
     ClosedEyes = { { 0, 1 } }, NoEyes = { { 1, 1 } },
@@ -134,6 +135,11 @@ local function loadSprites()
         return love.graphics.newQuad(r[1], r[2], r[3], r[4], iw, ih)
     end
     sprites.legsQuad = quad(sprites.legs, LEGS.rect)
+    -- c2-export data.js: Sweat1..3 stacked at y 1, 12, 23.
+    sprites.sweatQuads = {}
+    for level = 1, 3 do
+        sprites.sweatQuads[level] = quad(sprites.sweat, { 1, 1 + (level - 1) * 11, SWEAT_W, SWEAT_H })
+    end
     sprites.torsoQuads = {}
     for name, torso in pairs(TORSOS) do
         sprites.torsoQuads[name] = quad(sprites.torso, torso.rect)
@@ -191,7 +197,7 @@ function Sans.new(x, y)
     -- State
     self.visible = true
     self.alpha = 1
-    self.showSweat = false
+    self.sweatLevel = 0
 
     -- Horizontal run (SansRepeat)
     self.xSpeed = 0
@@ -201,10 +207,6 @@ end
 
 function Sans:setVisible(visible)
     self.visible = visible
-end
-
-function Sans:setSweat(show)
-    self.showSweat = show
 end
 
 -- CSV-facing animation commands -------------------------------------------
@@ -246,9 +248,16 @@ function Sans:isComposite()
     return self.composite
 end
 
--- Sweat level 0-3 (the port only has a single sweat sprite)
+-- Sweat level 0-3: SansSweat plays "Sweat" .. level, hidden at 0.
 function Sans:setSweatLevel(level)
-    self.showSweat = (tonumber(level) or 0) > 0
+    self.sweatLevel = tonumber(level) or 0
+end
+
+-- SansSweat (hotspot top-center) sits on SansHead's "Sweat" point, the skull's top-center.
+function Sans:sweatPlacement()
+    if self.sweatLevel < 1 then return nil end
+    local hax, hay = self:headAnchor()
+    return self.sweatLevel, hax - SWEAT_W / 2 * SCALE, hay - HEAD_H * SCALE
 end
 
 function Sans:moveTo(x)
@@ -412,18 +421,6 @@ function Sans:draw()
         local _, img, _, _, left, top = self:frameGeometry()
         love.graphics.draw(img, left, top, 0, SCALE, SCALE)
     end
-
-    -- Sweat drops near the top of the skull (C2 pins SansSweat to the head's
-    -- "Sweat" image point at its top edge)
-    if self.showSweat then
-        local hax, hay = self:headAnchor()
-        love.graphics.draw(
-            sprites.sweat,
-            hax - 20 * SCALE, hay - (HEAD_H + 6) * SCALE,
-            0,
-            SCALE, SCALE
-        )
-    end
 end
 
 function Sans:drawHead(x, y, scale)
@@ -446,6 +443,12 @@ function Sans:drawHead(x, y, scale)
         scale, scale,
         HEAD_W / 2, HEAD_H
     )
+
+    -- BattleScreen layer order: SansSweat above SansHead.
+    local level, sx, sy = self:sweatPlacement()
+    if level then
+        love.graphics.draw(sprites.sweat, sprites.sweatQuads[level], sx, sy, 0, SCALE, SCALE)
+    end
 end
 
 return Sans

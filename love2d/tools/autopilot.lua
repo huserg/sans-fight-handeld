@@ -26,6 +26,8 @@ local mode = os.getenv("SANS_AUTOPILOT_MODE")   -- "normal"/"practice" play the 
 local totalTime = tonumber(os.getenv("SANS_AUTOPILOT_TIME")) or 12
 local shotInterval = tonumber(os.getenv("SANS_AUTOPILOT_INTERVAL")) or 0.75
 local jumpInterval = tonumber(os.getenv("SANS_AUTOPILOT_JUMP")) or 0
+-- SANS_AUTOPILOT_HITATTEMPTS: start the fight at this FIGHT count (phase 2 menus, final).
+local startHitAttempts = tonumber(os.getenv("SANS_AUTOPILOT_HITATTEMPTS"))
 
 -- Scripted input: a held-key set the game polls through love.keyboard.isDown
 local heldKeys = {}
@@ -112,6 +114,10 @@ function love.update(_)
     -- Keep the soul alive in sequence modes so the whole fight can be reviewed
     if mode and Game.state == "battle" then
         Game.hp = Game.maxHp
+        local tm = Game.currentState and Game.currentState.turnManager
+        if startHitAttempts and tm and tm.hitAttempts < startHitAttempts then
+            tm.hitAttempts = startHitAttempts
+        end
     end
 
     elapsed = elapsed + FIXED_DT

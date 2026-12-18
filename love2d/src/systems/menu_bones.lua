@@ -23,7 +23,7 @@
 -- This yields the tester's phase description for the REAL battle: top-left only
 -- first, then bottom only (16,17 where Left is excluded), then both (18-22).
 
-local Bone = require("src.entities.bone")
+local MenuBone = require("src.entities.menu_bone")
 local Audio = require("src.systems.audio")
 
 local MenuBones = {}
@@ -37,7 +37,6 @@ local LEFT_SPAWN_X   = -10
 local LEFT_Y         = 270
 local LEFT_OSC_BASE  = -30          -- X = base + abs(sin(600*t/pi)) * amp
 local LEFT_OSC_AMP   = 105
-local LEFT_LENGTH    = 40           -- vertical bone length (visual)
 
 -- MenuBoneBottom geometry (Battle.xml 6250-6463).
 local BOTTOM_RISE_TARGET_Y = 440    -- rises to here, then sweeps left
@@ -45,7 +44,6 @@ local BOTTOM_RISE_SPEED    = 300    -- px/s upward (State 0)
 local BOTTOM_SWEEP_SPEED   = 150    -- px/s leftward (State 1)
 local BOTTOM_DROP_SPEED    = 300    -- px/s downward (State 2)
 local BOTTOM_SPAWN_PERIOD  = 0.6    -- BottomBoneTimer wraps every 0.6s
-local BOTTOM_LENGTH        = 40
 
 -- The 4 action-button positions in the port (battle_ui BUTTON_X / BUTTONS_Y,
 -- frame 110x44). BBoxRight = button left + frame width; BBoxLeft = button left.
@@ -96,9 +94,8 @@ function MenuBones:configure(hitAttempts)
 
     if left then
         self.hasLeft = true
-        local bone = Bone.new(LEFT_SPAWN_X, LEFT_Y, LEFT_LENGTH, "vertical", 0)
+        local bone = MenuBone.new(LEFT_SPAWN_X, LEFT_Y)
         bone:setDamage(1)
-        bone.isMenuBone = true
         bone.menuRole = "left"
         self.leftBone = bone   -- cache direct reference for O(1) update access
         table.insert(self.bones, bone)
@@ -168,14 +165,11 @@ function MenuBones:spawnBottomWave()
         if btnLeft then
             local bboxRight = btnLeft + BUTTON_W
             local bboxLeft  = btnLeft
-            local bone = Bone.new(bboxRight, LAYOUT_H, BOTTOM_LENGTH, "vertical", 0)
+            local bone = MenuBone.new(bboxRight, LAYOUT_H)
             bone:setDamage(1)
-            bone.isMenuBone = true
             bone.menuRole = "bottom"
             bone.menuState = 0          -- 0=rise, 1=sweep-left, 2=drop
             bone.sweepStopX = bboxLeft - 14
-            -- Menu bones are unclipped overlays on the bottom UI row.
-            bone.clipToZone = false
             table.insert(self.bones, bone)
         end
     end

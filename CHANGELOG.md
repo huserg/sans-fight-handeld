@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.6.1] - 2026-12-18
+
+### Fixed
+
+- Menu bones use the original 14x44 sprite placed by its top-left corner. The
+  left one sat 25px too high and stuck out over the top of the menu box.
+
 ## [2.6.0] - 2026-12-18
 
 ### Fixed: gameplay

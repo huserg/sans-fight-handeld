@@ -22,10 +22,6 @@
 --                    => HitAttempts in {16,17,18,19,20,21,22}
 -- This yields the tester's phase description for the REAL battle: top-left only
 -- first, then bottom only (16,17 where Left is excluded), then both (18-22).
---
--- Port progression mapping: turn_manager.index is the HitAttempts equivalent
--- offset by the two pre-menu turns (index 1 = sans_intro, index 2 = first real
--- attack at HitAttempts 0). Therefore HitAttempts = index - 2.
 
 local Bone = require("src.entities.bone")
 local Audio = require("src.systems.audio")
@@ -64,15 +60,8 @@ local DAMAGE_COOLDOWN = 0.033
 -- Pure spawn-gating logic (unit-tested in tests/test_menu_bones.lua)
 -- ---------------------------------------------------------------------------
 
--- Translate the turn_manager progression index into the BTS HitAttempts value.
-function MenuBones.hitAttemptsFor(index)
-    return (index or 0) - 2
-end
-
--- Which menu bones spawn for a given progression index. Returns two booleans:
--- (spawnLeft, spawnBottom). Mirrors the BTS EndAttack spawn gates exactly.
-function MenuBones.spawnGate(index)
-    local h = MenuBones.hitAttemptsFor(index)
+-- Which menu bones spawn for a HitAttempts value: (spawnLeft, spawnBottom).
+function MenuBones.spawnGate(h)
     local left   = (h > 13) and (h ~= 16) and (h ~= 17) and (h <= 22)
     local bottom = (h > 15) and (h <= 22)
     return left, bottom
@@ -98,12 +87,12 @@ function MenuBones:reset()
     self.leftTimer   = 0
 end
 
--- Configure which bones are active for this player turn, from the progression
--- index. Spawns the persistent MenuBoneLeft immediately; the bottom spawner
+-- Configure which bones are active for this player turn, from HitAttempts.
+-- Spawns the persistent MenuBoneLeft immediately; the bottom spawner
 -- runs continuously while active. Call once per turn (resets all prior state).
-function MenuBones:configure(index)
+function MenuBones:configure(hitAttempts)
     self:reset()
-    local left, bottom = MenuBones.spawnGate(index)
+    local left, bottom = MenuBones.spawnGate(hitAttempts)
 
     if left then
         self.hasLeft = true
@@ -221,16 +210,17 @@ end
 -- Collision + draw
 -- ---------------------------------------------------------------------------
 
--- AABB hit test of all active menu bones against the soul hitbox. Applies damage
--- through the supplied karma model (same path as in-attack bones). Throttled by
--- the caller's contact-damage gate. Returns true if a hit was applied.
-function MenuBones:checkCollision(heart, karma, clock, lastDamageTime)
-    if clock - lastDamageTime < DAMAGE_COOLDOWN then return false end
+-- AABB hit test of all active menu bones against the soul hitbox. Only a visible
+-- soul is hit, and a menu bone never takes the last HP (Battle.xml PlayerDamage).
+-- Returns true if a hit was applied.
+function MenuBones:checkCollision(heart, karma, clock, lastDamageTime, heartVisible)
+    if not heartVisible or clock - lastDamageTime < DAMAGE_COOLDOWN then return false end
     local hx1, hy1, hx2, hy2 = heart:getHitbox()
     for _, bone in ipairs(self.bones) do
         local ex1, ey1, ex2, ey2 = bone:getHitbox()
         if hx1 < ex2 and hx2 > ex1 and hy1 < ey2 and hy2 > ey1 then
             karma:hit(bone.damage or 1, 0)
+            if karma.hp <= 0 then karma.hp = 1 end
             Audio:playSfx("playerDamaged")
             return true
         end

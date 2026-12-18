@@ -30,10 +30,14 @@ function CombatZone.new()
     -- Border thickness
     self.borderSize = 5
 
+    -- Invisible on the layout until a resize or the end of a black screen.
+    self.visible = false
+
     return self
 end
 
 function CombatZone:resize(x1, y1, x2, y2, instant)
+    self.visible = true
     self.targetX1 = x1
     self.targetY1 = y1
     self.targetX2 = x2
@@ -129,6 +133,7 @@ function CombatZone:clampPosition(x, y, margin)
 end
 
 function CombatZone:draw()
+    if not self.visible then return end
     -- Draw black background (combat zone interior)
     love.graphics.setColor(0, 0, 0)
     love.graphics.rectangle("fill", self.x1, self.y1, self:getWidth(), self:getHeight())

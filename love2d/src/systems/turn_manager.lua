@@ -1,74 +1,93 @@
--- Turn manager: walks the ordered fight script and reports per-turn data.
--- Pure logic, no LOVE dependency.
-
-local script = require("src.data.fight_script")
+-- Fight progression from Battle.xml StartAttack / EndAttack.
+-- HitAttempts counts FIGHT swings and picks the phase. NextAttack counts the
+-- attacks played in the phase, whatever the player did in the menu.
 
 local TurnManager = {}
 TurnManager.__index = TurnManager
 
-function TurnManager.new()
-    return setmetatable({ index = 0 }, TurnManager)
+local SPARE_AT = 13
+local LAST_PHASE2 = 22
+
+local PHASE1 = {
+    "sans_intro", "sans_bonegap1", "sans_bluebone", "sans_bonegap2",
+    "sans_platforms1", "sans_platforms2", "sans_platforms3", "sans_platforms4",
+    "sans_platformblaster", "sans_platforms4hard", "sans_bonegap1fast",
+    "sans_boneslideh", "sans_bonegap2", "sans_platformblasterfast",
+}
+local PHASE1_RANDOM = {
+    "sans_bonegap1fast", "sans_bonegap2", "sans_boneslideh", "sans_platformblasterfast",
+}
+local PHASE2 = {
+    "sans_multi1", "sans_randomblaster1", "sans_multi2", "sans_bonestab1",
+    "sans_bonestab2", "sans_randomblaster2", "sans_boneslidev", "sans_multi3",
+    "sans_bonestab3",
+}
+local PHASE2_RANDOM = { "sans_bonestab3", "sans_multi3", "sans_randomblaster2" }
+
+local FIGHT_TEXT = {
+    [13] = "* Sans is taking a break.",
+    [15] = "* The REAL battle finally begins.",
+    [19] = "* Reading this doesn't seem\n  like the best use of time.",
+    [20] = "* Sans is starting to look\n  really tired.",
+    [21] = "* Sans is preparing something.",
+    [22] = "* Sans is getting ready to\n  use his special attack.",
+}
+
+-- `random(n)` returns an integer in 1..n.
+function TurnManager.new(random)
+    return setmetatable({
+        hitAttempts = 0,
+        nextAttack  = 0,
+        random      = random or math.random,
+    }, TurnManager)
 end
 
-function TurnManager:currentTurn()
-    return self.index
-end
-
--- Advance to the next turn and return its entry, or nil past the end
-function TurnManager:advance()
-    if self.index >= #script then
-        self.index = #script + 1
-        return nil
+function TurnManager:fromList(list, randomList)
+    local name = list[self.nextAttack + 1]
+    if name then
+        self.nextAttack = self.nextAttack + 1
+        return name
     end
-    self.index = self.index + 1
-    return script[self.index]
+    return randomList[self.random(#randomList)]
 end
 
-function TurnManager:current()
-    return script[self.index]
+-- Name of the attack StartAttack runs now.
+function TurnManager:startAttack()
+    local ha = self.hitAttempts
+    if ha < SPARE_AT then
+        return self:fromList(PHASE1, PHASE1_RANDOM)
+    elseif ha == SPARE_AT then
+        self.nextAttack = 0
+        return "sans_spare"
+    elseif ha <= LAST_PHASE2 then
+        return self:fromList(PHASE2, PHASE2_RANDOM)
+    end
+    return "sans_final"
 end
 
--- The turn that plays next if the player completes a FIGHT swing. During the
--- player menu, `current()` is the attack that just played (and replays on any
--- non-FIGHT action); the box flavor text shown in that menu belongs to the
--- upcoming turn, matching the BTS InfoText-per-HitAttempts model.
-function TurnManager:peekNext()
-    return script[self.index + 1]
+function TurnManager:onFight()
+    self.hitAttempts = self.hitAttempts + 1
 end
 
-function TurnManager:isLastTurn()
-    return self.index >= #script
+function TurnManager:isSpare()
+    return self.hitAttempts == SPARE_AT
 end
 
--- The intro turn (turn 1) runs without a preceding player menu
-function TurnManager:isIntro(turn)
-    return turn ~= nil and turn.attack == "sans_intro"
+-- True once sans_final is the attack to play (and after it).
+function TurnManager:isOver()
+    return self.hitAttempts > LAST_PHASE2
 end
 
--- BTS progression model (Battle.xml): the attack that plays each round is
--- selected by SansLegs.HitAttempts, which increments by 1 ONLY inside the FIGHT
--- swing resolution (DodgeState 3, ~line 7442). ACT / ITEM / MERCY all end their
--- turn by calling StartAttack WITHOUT touching HitAttempts, so the same attack
--- replays. Here `index` is the HitAttempts equivalent.
---
--- shouldAdvanceAfterAttack: reports whether the current turn is the intro, the
--- single turn that advances to the first real attack (sans_bonegap1) without a
--- preceding player menu. Every later attack is followed by a player menu and must
--- NOT advance on its own; progression then happens exclusively via advanceOnFight().
---
--- The intro advance is driven by the battle through the "here we go." confirm gate
--- (Battle:startFirstRealAttack), which advances exactly once and plays bonegap1
--- before opening the first menu. This predicate documents/guards that contract.
-function TurnManager:shouldAdvanceAfterAttack()
-    return self:isIntro(self:current())
-end
-
--- Advance the progression because the player completed a FIGHT swing.
--- Mirrors the HitAttempts +1 in the BTS DodgeState 3 block. No-op once on the
--- last turn so the finishing menu (sansAsleep) stays on sans_final.
-function TurnManager:advanceOnFight()
-    if self:isLastTurn() then return nil end
-    return self:advance()
+-- Menu box text shown after an attack, from the KR at that moment.
+function TurnManager:infoText(kr)
+    local ha = self.hitAttempts
+    if FIGHT_TEXT[ha] then return FIGHT_TEXT[ha] end
+    if ha < SPARE_AT and self.nextAttack == 1 then
+        return "* You feel like you're going to\n  have a bad time."
+    end
+    if kr >= 20 then return "* KARMA coursing through your\n  veins." end
+    if kr >= 10 then return "* You felt your sins weighing\n  on your neck." end
+    return "* You felt your sins crawling\n  on your back."
 end
 
 return TurnManager

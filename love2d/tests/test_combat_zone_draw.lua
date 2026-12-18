@@ -20,7 +20,7 @@ local CombatZone = require("src.entities.combat_zone")
 describe("CombatZone frame", function()
     it("draws a white 5px frame and nothing red", function()
         local zone = CombatZone.new()
-        zone.x1, zone.y1, zone.x2, zone.y2 = 133, 251, 508, 391
+        zone:setSize(133, 251, 508, 391)
         calls = {}
         zone:draw()
         local frame = 0
@@ -32,5 +32,17 @@ describe("CombatZone frame", function()
             end
         end
         assert_eq(frame, 4, "four white bars")
+    end)
+end)
+
+describe("CombatZone visibility", function()
+    it("stays hidden until its first resize (BattleScreen.xml initial-visibility)", function()
+        local zone = CombatZone.new()
+        calls = {}
+        zone:draw()
+        assert_eq(#calls, 0)
+        zone:resize(239, 226, 404, 391, true)
+        zone:draw()
+        assert_true(#calls > 0)
     end)
 end)

@@ -42,7 +42,32 @@ local ANIMS = {
 }
 
 local ANIM_FPS = 15
-local DEFAULT_ANIM = "HandDown"
+
+-- Resting composite (Battle.xml SansAnimation): SansLegs, SansTorso pinned to the
+-- legs "Torso" point, SansHead pinned to the torso "Head" point. Rects from data.js.
+local LEGS = { rect = { 1, 1, 44, 23 }, hotspotX = 0.477273 }
+local TORSOS = {
+    Default = { rect = { 1, 27, 54, 25 }, head = { 0.5, 0.24 } },
+    Shrug   = { rect = { 1, 1, 72, 24 }, head = { 0.5, 0.208333 } },
+}
+
+-- SansAnimation bobs: period, then torso and head offsets (layout px) for a phase t.
+local BOBS = {
+    Idle = { 1.2, function(t)
+        return math.sin(math.rad(360 * t / 1.2)), math.sin(math.rad(720 * t / 1.2)),
+               0, -math.sin(math.rad(720 * t / 1.2)) * 0.4
+    end },
+    HeadBob = { 1.1, function(t)
+        return 0, 0, math.sin(math.rad(360 * t / 1.1)), math.sin(math.rad(720 * t / 1.1))
+    end },
+    Tired = { 3.8, function(t)
+        local y = math.sin(math.rad(360 * t / 3.8))
+        return 0, y, 0, y
+    end },
+}
+
+-- Battle.xml: SansLegs.Y = CombatZone.TargetTop - 16.
+local FEET_ABOVE_ZONE = 16
 
 -- The original C2 SansBody is displayed at 2x the native sprite size
 local SCALE = 2
@@ -66,9 +91,6 @@ end
 -- them at y=224, the original SansLegs anchor).
 local BODY_BOTTOM_DY = 56
 
--- Idle head sway (BTS composite idle: SansHead.OffsetY = -sin(720*T/1.2)*0.4,
--- degrees), applied once the current pose animation has finished.
-local SWAY_PERIOD = 1.2
 
 -- Dodge slide (BTS SansLegs DodgeState): 320 -> 220 over 0.4s (sine ease),
 -- hold 1.1s, back over 0.4s (cosine ease). Degrees.
@@ -98,8 +120,20 @@ local function loadSprites()
 
     sprites.head = love.graphics.newImage("assets/sprites/sanshead-sheet0.png")
     sprites.sweat = love.graphics.newImage("assets/sprites/sanssweat-sheet0.png")
-    sprites.head:setFilter("nearest", "nearest")
-    sprites.sweat:setFilter("nearest", "nearest")
+    sprites.legs = love.graphics.newImage("assets/sprites/sanslegs-sheet0.png")
+    sprites.torso = love.graphics.newImage("assets/sprites/sanstorso-sheet0.png")
+    for _, img in ipairs({ sprites.head, sprites.sweat, sprites.legs, sprites.torso }) do
+        img:setFilter("nearest", "nearest")
+    end
+    local function quad(img, r)
+        local iw, ih = img:getDimensions()
+        return love.graphics.newQuad(r[1], r[2], r[3], r[4], iw, ih)
+    end
+    sprites.legsQuad = quad(sprites.legs, LEGS.rect)
+    sprites.torsoQuads = {}
+    for name, torso in pairs(TORSOS) do
+        sprites.torsoQuads[name] = quad(sprites.torso, torso.rect)
+    end
 
     -- Per-animation frame images (original Animations/SansBody exports)
     for name, anim in pairs(ANIMS) do
@@ -133,16 +167,17 @@ function Sans.new(x, y)
     self.x = x or 320
     self.y = y or 120
 
-    -- Body animation state
-    self.bodyAnim = DEFAULT_ANIM
+    -- Pose: the legs/torso composite, or a SansBody gesture animation
+    self.composite = true
+    self.torso = "Default"
+    self.bob = ""
+    self.bobT = 0
+    self.bodyAnim = "HandDown"
     self.frameIndex = 1
     self.frameTimer = 0
     self.playing = false
     self.head = "Default"
     self.headFrame = 1
-
-    -- Idle head sway clock
-    self.swayT = 0
 
     -- Dodge state (0=idle, 1=slide out, 2=hold, 3=slide back)
     self.dodgeState = 0
@@ -177,6 +212,11 @@ function Sans:setHead(name)
 end
 
 -- Source rectangle of the current head frame in the head sheet.
+-- The SansLegs anchor (feet) that the speech bubble is placed from.
+function Sans:feetY()
+    return self.y + BODY_BOTTOM_DY
+end
+
 function Sans:headRect()
     local cell = HEADS[self.head][self.headFrame]
     local x, y = headCell(cell[1], cell[2])
@@ -186,17 +226,21 @@ end
 -- Play a body pose animation once at 15 fps, holding its last frame
 function Sans:setBody(name)
     local anim = ANIMS[name]
-    if anim then
-        self.bodyAnim = name
-        self.frameIndex = 1
-        self.frameTimer = 0
-        self.playing = (#anim.frames > 1)
-    else
-        -- Unknown pose: fall back to the resting arms-down frame
-        self.bodyAnim = DEFAULT_ANIM
-        self.frameIndex = 1
-        self.playing = false
-    end
+    if not anim then return end
+    self.composite = false
+    self.bodyAnim = name
+    self.frameIndex = 1
+    self.frameTimer = 0
+    self.playing = (#anim.frames > 1)
+end
+
+function Sans:setTorso(name)
+    self.composite = true
+    self.torso = TORSOS[name] and name or "Default"
+end
+
+function Sans:isComposite()
+    return self.composite
 end
 
 -- Sweat level 0-3 (the port only has a single sweat sprite)
@@ -208,21 +252,21 @@ function Sans:moveTo(x)
     self.x = clampX(tonumber(x) or self.x)
 end
 
--- "Idle" / "" / "HeadBob" / "Tired": return to the resting pose
+-- SansAnimation: back to the composite with the "Idle", "HeadBob", "Tired" or "" (still) bob.
 function Sans:setAnimation(name)
-    self.bodyAnim = DEFAULT_ANIM
-    self.frameIndex = 1
-    self.playing = false
+    self.composite = true
+    self.bob = BOBS[name] and name or ""
+end
+
+-- Battle.xml: the feet stand on the combat zone's target top.
+function Sans:standOn(zoneTop)
+    self.y = zoneTop - FEET_ABOVE_ZONE - BODY_BOTTOM_DY
 end
 
 -- Reset transient pose/scroll state so nothing leaks between attacks (e.g. a
 -- SansRepeat without a matching SansEndRepeat leaving Sans drifting forever).
 function Sans:resetForAttack()
     self.scrolling = false
-    self.bodyAnim = DEFAULT_ANIM
-    self.frameIndex = 1
-    self.frameTimer = 0
-    self.playing = false
     self.dodgeState = 0
     self.x = clampX(self.x)
 end
@@ -247,7 +291,11 @@ function Sans:isDodging()
 end
 
 function Sans:update(dt)
-    self.swayT = (self.swayT + dt) % SWAY_PERIOD
+    if self.bob == "" then
+        self.bobT = 0
+    else
+        self.bobT = (self.bobT + dt) % BOBS[self.bob][1]
+    end
 
     -- Battle.xml: SansHead BlueEye picks floor(random(2)) as its frame every tick.
     if self.head == "BlueEye" then
@@ -310,16 +358,30 @@ function Sans:frameGeometry()
     return anim, img, w, h, left, top
 end
 
--- Head anchor (bottom-center of the skull) from the current frame's "Head"
--- image point, plus the idle sway once the pose animation has settled.
+function Sans:bobOffsets()
+    if self.bob == "" then return 0, 0, 0, 0 end
+    return BOBS[self.bob][2](self.bobT)
+end
+
+-- Bottom-centre of the torso: the legs "Torso" point plus the bob.
+function Sans:torsoAnchor()
+    local tox, toy = self:bobOffsets()
+    return self.x + tox, self:feetY() - LEGS.rect[4] * SCALE + toy
+end
+
+-- Head anchor (bottom-center of the skull): the torso "Head" point plus the bob
+-- in the composite, the body frame's "Head" point during a gesture.
 function Sans:headAnchor()
+    if self.composite then
+        local torso = TORSOS[self.torso]
+        local w, h = torso.rect[3] * SCALE, torso.rect[4] * SCALE
+        local tx, ty = self:torsoAnchor()
+        local _, _, hox, hoy = self:bobOffsets()
+        return tx - w / 2 + torso.head[1] * w + hox, ty - h + torso.head[2] * h + hoy
+    end
     local anim, _, w, h, left, top = self:frameGeometry()
     local point = anim.headPoints[self.frameIndex]
-    local sway = 0
-    if not self.playing then
-        sway = -math.sin(math.rad(720 * self.swayT / SWAY_PERIOD)) * 0.4 * SCALE
-    end
-    return left + point[1] * w * SCALE, top + point[2] * h * SCALE + sway
+    return left + point[1] * w * SCALE, top + point[2] * h * SCALE
 end
 
 function Sans:draw()
@@ -327,8 +389,18 @@ function Sans:draw()
 
     love.graphics.setColor(1, 1, 1, self.alpha)
 
-    local _, img, _, _, left, top = self:frameGeometry()
-    love.graphics.draw(img, left, top, 0, SCALE, SCALE)
+    if self.composite then
+        local feet = self:feetY()
+        love.graphics.draw(sprites.legs, sprites.legsQuad,
+            self.x - LEGS.hotspotX * LEGS.rect[3] * SCALE, feet - LEGS.rect[4] * SCALE, 0, SCALE, SCALE)
+        local torso = TORSOS[self.torso]
+        local tx, ty = self:torsoAnchor()
+        love.graphics.draw(sprites.torso, sprites.torsoQuads[self.torso],
+            tx - torso.rect[3] * SCALE / 2, ty - torso.rect[4] * SCALE, 0, SCALE, SCALE)
+    else
+        local _, img, _, _, left, top = self:frameGeometry()
+        love.graphics.draw(img, left, top, 0, SCALE, SCALE)
+    end
 
     -- Sweat drops near the top of the skull (C2 pins SansSweat to the head's
     -- "Sweat" image point at its top edge)

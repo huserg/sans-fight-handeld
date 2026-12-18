@@ -75,10 +75,8 @@ function PlayerTurn:enter(battle)
     -- Widen the combat zone instantly.
     battle.combatZone:setSize(WIDE_X1, WIDE_Y1, WIDE_X2, WIDE_Y2)
 
-    -- Menu bones (BTS MenuBones): spawn per the H1 progression index.
     self.menuBones = self.menuBones or MenuBones.new()
-    local index = battle.turnManager and battle.turnManager:currentTurn() or 0
-    self.menuBones:configure(index)
+    self.menuBones:configure(battle.turnManager and battle.turnManager.hitAttempts or 0)
 
     -- The soul is always the menu cursor during the player turn (BTS
     -- MenuState positioning); it is hidden only while the target board is up.
@@ -88,12 +86,9 @@ function PlayerTurn:enter(battle)
         battle.playerHeart:setMode(Constants.HEARTMODE_RED)
     end
 
-    -- Clear any leftover in-attack Sans flavor text so it can't bleed into the menu.
-    -- Exception: on the finishing (asleep) turn, keep Sans's "huff... puff..." line
-    -- visible through the menu, matching BTS (Battle.xml:1414-1417).
+    -- The finishing turn keeps "huff... puff..." up through the menu (Battle.xml:1414-1417).
     if not battle.sansAsleep then
-        battle.sansText = nil
-        if battle.sansBubble then battle.sansBubble:hide() end
+        battle.speech:hide()
     end
 
     -- Fresh menu each turn so cursor always starts at FIGHT.
@@ -101,11 +96,9 @@ function PlayerTurn:enter(battle)
     self.menu = BattleMenu.new(battle.items)
     self:syncButtonHighlight(battle)
 
-    -- In-box flavor text for the upcoming turn (BTS MenuBattle InfoText),
-    -- typed out while the menu is navigated at root level.
+    -- In-box flavor text (Battle.xml EndAttack InfoText), typed while the menu is at root level.
     self.boxText = BoxText.new()
-    local nextTurn = battle.turnManager and battle.turnManager:peekNext()
-    self.flavorLine = (nextTurn and nextTurn.speaker == "narrator" and nextTurn.dialogue) or ""
+    self.flavorLine = battle.turnManager and battle.turnManager:infoText(battle.karma.kr) or ""
     if self.flavorLine ~= "" then
         self.boxText:show(self.flavorLine)
     end
@@ -216,6 +209,7 @@ function PlayerTurn:update(dt, battle)
     -- Update combat zone animation (if any) and Sans idle.
     battle.combatZone:update(dt)
     battle.sans:update(dt)
+    battle.speech:update(dt)
 
     -- Menu bones: update geometry and apply contact damage to the soul cursor.
     -- Runs every frame the menu is up, matching BTS where the menu bones
@@ -226,7 +220,7 @@ function PlayerTurn:update(dt, battle)
         battle.karma.hp = battle.game.hp
         local hit = self.menuBones:checkCollision(
             battle.playerHeart, battle.karma,
-            battle.battleClock, battle.lastDamageTime or -1)
+            battle.battleClock, battle.lastDamageTime or -1, not battle.hideHeart)
         if hit then battle.lastDamageTime = battle.battleClock end
         battle.karma:update(dt)
         battle.game.hp = battle.karma.hp
@@ -368,9 +362,7 @@ end
 
 -- Return true when the current fight turn is the spare-offer turn.
 function PlayerTurn:isSpareMoment(battle)
-    if not battle.turnManager then return false end
-    local turn = battle.turnManager:current()
-    return turn ~= nil and turn.event == "spare_offer"
+    return battle.turnManager ~= nil and battle.turnManager:isSpare()
 end
 
 -- Return true when Sans is asleep (sans_final has already played), meaning
@@ -398,11 +390,9 @@ function PlayerTurn:doSwing(battle)
     else
         -- All other turns: Sans dodges the swing (slides aside and back) and
         -- the MISS appears mid-dodge (see the swingDone timeline in update).
-        -- BTS HitAttempts (Battle.xml, DodgeState 3): a completed FIGHT swing is
-        -- the ONLY thing that advances attack progression. ACT/ITEM/MERCY and
-        -- the auto-miss leave the index untouched and replay the same attack.
+        -- Battle.xml DodgeState 3: a completed swing counts toward HitAttempts.
         if battle.turnManager then
-            battle.turnManager:advanceOnFight()
+            battle.turnManager:onFight()
         end
         battle.sans:dodge()
         self.isFinalHit = false

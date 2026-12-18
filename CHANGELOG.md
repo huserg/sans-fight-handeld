@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.6.0] - 2026-12-18
+
+### Fixed: gameplay
+
+- Attacks follow the original order: each turn plays the next attack of the
+  phase whatever the menu action, and FIGHT swings only move to the break, the
+  second phase and the final.
+- The intro runs straight away, then opens the menu with "You feel like you're
+  going to have a bad time." The music starts there.
+- Menu bones no longer hit a hidden soul and never take the last HP.
+- Every HeartMode change faces the soul down again with gravity, so the final no
+  longer keeps a sideways gravity after a slam.
+- Bullets left from an attack are removed when it ends.
+
+### Fixed: visuals
+
+- Sans speaks in the original bubble to his right, typed letter by letter, and
+  the attack waits for confirm before going on.
+- Sans rests with his hands in his pockets (legs and torso) with the Idle,
+  HeadBob and Tired bobs, and stands 16px above the box.
+- The box and the soul stay hidden until the intro shows them.
+- The menu text follows KR and the FIGHT count like the original.
+- The HUD reads `CHARA   LV 19`.
+
 ## [2.5.0] - 2026-12-17
 
 Checked tick by tick against the original with a frame-exact trace harness

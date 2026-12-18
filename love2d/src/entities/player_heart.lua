@@ -91,8 +91,10 @@ function PlayerHeart.new(combatZone)
     return self
 end
 
+-- Any HeartMode call faces the soul down again, and gravity follows its angle.
 function PlayerHeart:setMode(mode)
     self.mode = mode
+    self.gravityDirection = "down"
     if mode == Constants.HEARTMODE_RED then
         self.vy = 0
         self.grounded = false

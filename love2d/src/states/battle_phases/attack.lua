@@ -2,6 +2,7 @@
 -- entities and collisions. On EndAttack it asks the battle what comes next.
 
 local Audio = require("src.systems.audio")
+local Input = require("src.systems.input")
 
 local AttackPhase = {}
 
@@ -41,14 +42,10 @@ function AttackPhase:update(dt, battle)
     -- Update attack timer
     battle.attackTimer = battle.attackTimer + dt
 
-    -- Update sans text timer
-    if battle.sansText and battle.sansTextTimer then
-        battle.sansTextTimer = battle.sansTextTimer - dt
-        if battle.sansTextTimer <= 0 then
-            battle.sansText = nil
-            if battle.sansBubble then battle.sansBubble:hide() end
-        end
-    end
+    -- SansText pauses the timeline until the player dismisses the line.
+    battle.speech:update(dt)
+    if Input:justPressed("confirm") then battle.speech:confirm() end
+    if Input:justPressed("cancel") then battle.speech:cancel() end
 
     -- Test bone spawning (only when no attack loaded)
     if battle.useTestSpawner then

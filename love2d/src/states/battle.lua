@@ -9,7 +9,7 @@ local CombatZone = require("src.entities.combat_zone")
 local PlayerHeart = require("src.entities.player_heart")
 local Sans = require("src.entities.sans")
 local BattleUI = require("src.ui.battle_ui")
-local Dialogue = require("src.ui.dialogue")
+local SansSpeech = require("src.ui.sans_speech")
 local Bone = require("src.entities.bone")
 local Contact = require("src.systems.contact")
 local ScreenShake = require("src.systems.screen_shake")
@@ -39,7 +39,6 @@ local Battle = {
     -- Battle state
     paused = false,
     blackScreen = false,
-    sansText = nil,
     hideHeart = false,
 
     -- Turn management (Normal / Practice only)
@@ -99,7 +98,7 @@ function Battle:enter(game)
     self.battleUI = BattleUI.new()
 
     -- Speech bubble for in-attack Sans flavor text (shown above Sans)
-    self.sansBubble = Dialogue.new()
+    self.speech = SansSpeech.new()
 
     -- Create sequencer
     self.sequencer = AttackSequencer.new(self)
@@ -112,17 +111,10 @@ function Battle:enter(game)
     self.paused = false
     self.testSpawnTimer = 0
     self.blackScreen = false
-    self.sansText = nil
     self.useTestSpawner = false
 
     -- Reset heart visibility flag
     self.hideHeart = false
-
-    -- Intro confirm-gate state ("ready?" / "here we go."), set by startBattle /
-    -- onAttackFinished. Cleared here so a re-entered battle can't run a stale
-    -- callback from a previous session before startBattle reassigns it.
-    self.introPrompt    = nil
-    self.introOnConfirm = nil
 
     -- Item inventory: one set per fight, shared across all turns. Items are
     -- removed when eaten (original 8-slot PlayerItems).
@@ -144,8 +136,6 @@ function Battle:enter(game)
         attack          = require("src.states.battle_phases.attack"),
         player_turn     = require("src.states.battle_phases.player_turn"),
         action_resolve  = require("src.states.battle_phases.action_resolve"),
-        sans_dialogue   = require("src.states.battle_phases.sans_dialogue"),
-        intro_confirm   = require("src.states.battle_phases.intro_confirm"),
         ending_dunked   = require("src.states.battle_phases.ending_dunked"),
         ending_victory  = require("src.states.battle_phases.ending_victory"),
     }
@@ -156,25 +146,17 @@ end
 
 function Battle:startBattle()
     local mode = self.game.simulatorMode
+    -- The soul is invisible on the layout until an attack teleports it.
+    self.hideHeart = (mode ~= Constants.MODE_ENDLESS)
 
     if mode == Constants.MODE_NORMAL or mode == Constants.MODE_PRACTICE then
-        -- Create the turn manager and advance to turn 1 (intro).
-        self.turnManager = TurnManager.new()
-        self.turnManager:advance()
-
-        -- Reset the flag that guards the finishing player turn (post-sans_final).
+        self.turnManager = TurnManager.new(function(n) return love.math.random(1, n) end)
         self.sansAsleep = false
-
-        -- Music starts only after the player confirms "here we go." (see the
-        -- here-we-go gate below), mirroring Undertale/BTS where megalovania kicks
-        -- in once the player commits to the fight.
         self.musicStarted = false
-
-        -- Faithful intro: Sans says "ready?" and the player must confirm to
-        -- begin. Only on confirm does the intro attack run.
-        self.introPrompt    = "ready?"
-        self.introOnConfirm = function(battle) battle:startIntroAttack() end
-        self:setPhase("intro_confirm")
+        if mode == Constants.MODE_PRACTICE then
+            self:startMusic()
+        end
+        self:startNextAttack()
 
     elseif mode == Constants.MODE_ENDLESS then
         self:startEndlessMode()
@@ -186,31 +168,15 @@ function Battle:startBattle()
     end
 end
 
--- Run the intro attack (sans_intro) after the player confirmed "ready?".
-function Battle:startIntroAttack()
-    if not self.sequencer:loadAttack("sans_intro") then
-        self.useTestSpawner = true
-    end
-    self:setPhase("attack")
-end
-
--- Begin the real fight after the player confirmed "here we go.": start the music
--- (once), advance the intro to the first real attack (sans_bonegap1) and play it
--- with its narrator line. Subsequent attacks are FIGHT-gated via player_turn.
-function Battle:startFirstRealAttack()
+function Battle:startMusic()
     if not self.musicStarted then
         Audio:playMusic("megalovania", true)
         self.musicStarted = true
     end
-    -- Advance intro -> first real attack (sans_bonegap1). Route through
-    -- onPlayerActionDone so the "sins crawling" narrator line shows (via
-    -- sans_dialogue, provided that turn carries a non-empty dialogue) before the
-    -- attack loads and plays.
-    self.turnManager:advance()
-    self:onPlayerActionDone()
 end
 
 function Battle:loadSingleAttack(attackName)
+    self.sans:setAnimation("Idle")
     if self.sequencer:loadAttack(attackName) then
         self.currentAttack = attackName
     else
@@ -222,12 +188,14 @@ end
 function Battle:startEndlessMode()
     -- Endless mode - random attacks
     self.useTestSpawner = true
+    self.combatZone.visible = true
     Audio:playMusic("megalovania", true)
 end
 
 -- Methods called by attack sequencer
 function Battle:setBlackScreen(enabled)
     self.blackScreen = enabled
+    self.combatZone.visible = not enabled
     -- Enabling the black screen clears projectiles from the zone (per the
     -- original behavior); attacks use it to wipe the board between waves.
     -- BTS Battle.xml:1572-1575 / 1593-1596: music pauses on black, resumes on restore.
@@ -239,20 +207,13 @@ function Battle:setBlackScreen(enabled)
     end
 end
 
-function Battle:showSansText(text)
-    self.sansText = text
-    self.sansTextTimer = 2.0
-    if self.sansBubble and self.sans then
-        -- Bubble above Sans's head (not over his face); shown fully at once
-        self.sansBubble:show(text, self.sans.x, self.sans.y - 90, "white")
-        self.sansBubble:skip()
-    end
+function Battle:showSansText(text, onDone)
+    self.speech:show(text, self.sans.x, self.sans:feetY(), onDone)
 end
 
 function Battle:onAttackFinished()
-    -- Do NOT clear entities here: BTS lets in-flight projectiles keep travelling
-    -- and self-destruct at the layout edge (Battle.xml:1149-1176). Stale entities
-    -- are cleared in onDialogueDone, right before the next attack loads.
+    -- EndAttack destroys every bullet at once (Battle.xml: Attack9Patch and AttackSprite).
+    self:clearEntities()
 
     local mode = self.game.simulatorMode
 
@@ -261,17 +222,10 @@ function Battle:onAttackFinished()
         self.game:setState("menu")
 
     elseif mode == Constants.MODE_NORMAL or mode == Constants.MODE_PRACTICE then
-        -- The intro attack has just finished: Sans says "here we go." and the
-        -- player must confirm before the real fight (and the music) begins. Only
-        -- on that confirm does megalovania start and the first real attack play.
-        if self.turnManager:isIntro(self.turnManager:current()) then
-            self.introPrompt    = "here we go."
-            self.introOnConfirm = function(battle) battle:startFirstRealAttack() end
-            self:setPhase("intro_confirm")
-            return
-        end
-
-        if self.turnManager:isLastTurn() then
+        self.sans:setAnimation("Idle")
+        self.sans:setHead("Default")
+        self.sans:setTorso("Default")
+        if self.turnManager:isOver() then
             -- sans_final has just finished; mark Sans as asleep so the
             -- finishing player turn lets FIGHT connect.
             -- BTS Battle.xml:1405-1417: at the end of sans_final Sans switches to
@@ -286,12 +240,13 @@ function Battle:onAttackFinished()
             self:showSansText("huff... puff...")
             self:setPhase("player_turn")
         else
-            -- BTS: the attack played each round is selected by HitAttempts, which
-            -- only changes on a FIGHT swing (see turn_manager). The fight must NOT
-            -- progress just because an attack finished, otherwise heal/check spam
-            -- would walk to the final attack. The intro no longer auto-advances
-            -- here: the "here we go." gate plays sans_bonegap1 directly, so every
-            -- attack that reaches this branch opens the player menu unchanged.
+            -- Battle.xml EndAttack: megalovania starts after the intro, the break pauses it.
+            local tm = self.turnManager
+            if tm.hitAttempts < 13 and tm.nextAttack == 1 then
+                self:startMusic()
+            elseif not tm:isSpare() then
+                Audio:resumeMusic()
+            end
             self:setPhase("player_turn")
         end
     end
@@ -299,67 +254,29 @@ function Battle:onAttackFinished()
 end
 
 -- Called by player_turn / action_resolve after the player has chosen an action.
--- Checks for a pending dunked ending; otherwise transitions to sans_dialogue,
--- or directly to onDialogueDone when the current turn has no dialogue line
--- (avoids a re-entrant setPhase inside sans_dialogue:enter).
 function Battle:onPlayerActionDone()
     if self.pendingEnding == "dunked" then
         self:triggerDunked()
         return
     end
-    -- Narrator lines are NOT a modal step: they were already displayed as box
-    -- text during the player menu (BTS MenuBattle InfoText). Only lines spoken
-    -- by Sans himself pause the flow with a speech bubble.
-    local turn = self.turnManager and self.turnManager:current()
-    local line = turn and turn.dialogue or ""
-    if line ~= "" and turn.speaker == "sans" then
-        self:setPhase("sans_dialogue")
-    else
-        self:onDialogueDone()
-    end
-end
-
--- Called by sans_dialogue once the speech bubble is dismissed (or skipped when
--- the turn has no dialogue). Loads the attack and begins the attack phase.
-function Battle:onDialogueDone()
-    -- Dunked ending: after action_resolve showed "..." and called onPlayerActionDone,
-    -- sans_dialogue is bypassed above; this branch handles any unexpected re-entry.
-    if self.pendingEnding == "dunked" then
-        self:triggerDunked()
-        return
-    end
-
-    -- After sans_final has already played, sansAsleep is true: the player is on
-    -- the finishing menu where non-FIGHT actions loop back without loading any attack.
+    -- After sans_final the finishing menu loops without loading any attack.
     if self.sansAsleep then
         self:setPhase("player_turn")
         return
     end
+    self:startNextAttack()
+end
 
-    local turn = self.turnManager:current()
-
-    -- Music cues tied to the upcoming turn:
-    --   * the break (sans_spare / spare_offer) pauses megalovania;
-    --   * the REAL battle (sans_multi1) resumes it.
-    if turn then
-        if turn.event == "spare_offer" then
-            Audio:pauseMusic()
-        elseif turn.attack == "sans_multi1" then
-            Audio:resumeMusic()
-        end
+function Battle:startNextAttack()
+    local name = self.turnManager:startAttack()
+    -- Battle.xml StartAttack: the break pauses megalovania.
+    if self.turnManager:isSpare() then
+        Audio:pauseMusic()
     end
-
-    -- Clear any projectiles still travelling from the previous attack before the
-    -- next one starts. Done here (not in onAttackFinished) so bones keep flying
-    -- during the player-turn menu, matching BTS behaviour. Unconditional so a
-    -- turn without an attack can never carry stale entities into the next phase.
     self:clearEntities()
-    if turn and turn.attack then
-        if not self.sequencer:loadAttack(turn.attack) then
-            -- Attack CSV missing — skip to next turn.
-            self:onAttackFinished()
-            return
-        end
+    if not self.sequencer:loadAttack(name) then
+        self:onAttackFinished()
+        return
     end
     self:setPhase("attack")
 end
@@ -464,6 +381,10 @@ function Battle:update(dt, game)
     if self.phase and self.phase.update then
         self.phase:update(dt, self)
     end
+    -- After the timeline, like the original: the first bubble uses the layout feet.
+    if self.sans and self.combatZone then
+        self.sans:standOn(self.combatZone.targetY1)
+    end
     self.shake:update(dt)
 end
 
@@ -526,7 +447,7 @@ function Battle:drawShatter()
     love.graphics.setColor(1, 1, 1, 1)
 end
 
--- Arena drawing: sans, combat zone, clipped/unclipped entities, heart, battleUI, sansText
+-- Arena drawing: sans, combat zone, clipped/unclipped entities, heart, battleUI, speech bubble
 function Battle:drawArena()
     -- Draw Sans (behind combat zone)
     self.sans:draw()
@@ -571,10 +492,7 @@ function Battle:drawArena()
         end
     end
 
-    -- Draw Sans flavor text in a bubble above Sans
-    if self.sansText and self.sansBubble then
-        self.sansBubble:draw()
-    end
+    self.speech:draw()
 end
 
 function Battle:updateEntities(dt)
@@ -710,7 +628,6 @@ function Battle:exit()
     self.turnManager = nil
     self.entities = {}
     self.blackScreen = false
-    self.sansText = nil
     self.hideHeart = false
     self.phase = nil
     self.phaseName = nil

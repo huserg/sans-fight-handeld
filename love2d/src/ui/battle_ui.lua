@@ -1,7 +1,7 @@
 -- Battle UI
 -- Bottom UI with action buttons and HP cluster (Undertale style).
 -- Layout mirrors the original Construct 2 BattleScreen (640x480 reference):
--- buttons 110x42 at (32/184/344/496, 432), name text "CHARA LV19" in
+-- buttons 110x42 at (32/184/344/496, 432), name text "CHARA   LV 19" in
 -- BattleFont scale 3 at (32,402).
 
 local Fonts = require("src.ui.fonts")
@@ -47,7 +47,7 @@ function BattleUI.new()
     self.selectedButton = nil
 
     -- Player info (single label like the original BattleFont instance)
-    self.playerName = "CHARA LV19"
+    self.playerName = "CHARA   LV 19"
 
     -- Delegate HP cluster rendering to the shared HpBar component
     self.hpBar = HpBar.new()

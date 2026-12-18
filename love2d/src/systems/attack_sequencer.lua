@@ -118,6 +118,7 @@ function AttackSequencer:registerHandlers()
         if self.battle.playerHeart and x and y then
             self.battle.playerHeart:teleport(x, y)
         end
+        self.battle.hideHeart = false
     end
 
     -- Combat zone resize (animated); "TLResume" resumes the timeline
@@ -269,7 +270,7 @@ function AttackSequencer:registerHandlers()
     end
 
     self.handlers["SansTorso"] = function(params)
-        -- The port has no separate torso sprite; accepted as a no-op
+        if self.battle.sans then self.battle.sans:setTorso(params[1]) end
     end
 
     self.handlers["SansSweat"] = function(params)
@@ -289,10 +290,8 @@ function AttackSequencer:registerHandlers()
     end
 
     self.handlers["SansText"] = function(params)
-        local text = params[1]
-        if text and self.battle.showSansText then
-            self.battle:showSansText(text)
-        end
+        self.tlPaused = true
+        self.battle:showSansText(params[1] or "", function() self.tlPaused = false end)
     end
 
     -- Stores the heart position into two variables (raw names, no $)

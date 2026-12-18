@@ -172,8 +172,29 @@ describe("AttackSequencer VM integration", function()
         battle.playerHeart.x = 123
         battle.playerHeart.y = 456
         sequencer:update(0.016)
+        battle.dismissSansText()
+        sequencer:update(0.016)
         assert_eq(battle.sansTexts[1], 123)
         assert_eq(battle.sansTexts[2], 456)
+    end)
+
+    it("HeartTeleport shows the hidden soul (Battle.xml HeartTeleport Set visible)", function()
+        local sequencer, battle = makeSequencer("0,HeartTeleport,320,304\n0,EndAttack,,\n")
+        battle.hideHeart = true
+        sequencer:update(0.016)
+        assert_eq(battle.hideHeart, false)
+    end)
+
+    it("SansText pauses the timeline until the line is dismissed (RPGText.xml TLPause)", function()
+        local sequencer, battle = makeSequencer(
+            "0,SansText,ready?,\n" ..
+            "0,SansText,here we go.,\n" ..
+            "0,EndAttack,,\n")
+        sequencer:update(0.5)
+        assert_eq(#battle.sansTexts, 1)
+        battle.dismissSansText()
+        sequencer:update(0.016)
+        assert_eq(#battle.sansTexts, 2)
     end)
 end)
 

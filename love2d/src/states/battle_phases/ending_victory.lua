@@ -11,15 +11,14 @@
 --   * 1487-1498 (Win2): the game goes to the MainMenu layout.
 --
 -- This phase covers the Win1 -> Win2 -> menu beats. The line is Sans-spoken, so
--- it uses the Sans speech bubble (consistent with sans_dialogue's "sans" speaker),
--- not the white narrator box.
+-- it uses a speech bubble, not the white narrator box.
 
 local Input        = require("src.systems.input")
 local Audio        = require("src.systems.audio")
 local Dialogue     = require("src.ui.dialogue")
 local DamageNumber = require("src.ui.damage_number")
 
--- Speech-bubble anchor above Sans's head (same offset sans_dialogue uses).
+-- Speech-bubble anchor above Sans's head.
 local BUBBLE_Y_OFFSET = -90
 
 -- Damage shown over Sans on the killing blow.
@@ -51,8 +50,7 @@ function EndingVictory:enter(battle)
 
     -- The finishing menu's "huff... puff..." bubble has served its purpose;
     -- clear it so only the victory line shows.
-    battle.sansText = nil
-    if battle.sansBubble then battle.sansBubble:hide() end
+    battle.speech:hide()
 
     -- Spawn the big damage number over Sans.
     local sx, sy = battle.sans.x, battle.sans.y

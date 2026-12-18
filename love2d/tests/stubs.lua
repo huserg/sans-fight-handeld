@@ -93,7 +93,10 @@ function Stubs.makeBattle()
     }
     function battle:addEntity(entity) table.insert(self.entities, entity) end
     function battle:setBlackScreen(enabled) self.blackScreen = enabled end
-    function battle:showSansText(text) table.insert(self.sansTexts, text) end
+    function battle:showSansText(text, onDone)
+        table.insert(self.sansTexts, text)
+        self.dismissSansText = onDone
+    end
     return battle
 end
 

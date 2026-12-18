@@ -43,4 +43,30 @@ describe("Contact.hits", function()
         b.getBeamHitbox = function() return { x1 = 400, y1 = 378, x2 = 1400, y2 = 378, width = 20 } end
         assert_eq(#Contact.hits(heartBox, { b }, false), 0)
     end)
+
+    -- The original overlaps the 4x4 PlayerHitbox with GasterBlastHit, not the soul's centre.
+    it("hits when the soul's box edge enters the beam", function()
+        local b = beam(378 - 11.5)   -- beam spans y 356.5..376.5, box top is 376
+        assert_eq(#Contact.hits(heartBox, { b }, false), 1)
+    end)
+
+    it("misses when the box only touches the beam edge", function()
+        local b = beam(378 - 12)     -- beam ends at y 376, the box top
+        assert_eq(#Contact.hits(heartBox, { b }, false), 0)
+    end)
+
+    it("hits a diagonal beam crossing the box corner", function()
+        -- 45 degree beam, centreline 9.5px from the box's top-right corner (322,376)
+        -- and 12.3px from the soul's centre, half width 10.
+        local a = 9.5 / math.sqrt(2)
+        local cx, cy = 322 + a, 376 - a
+        local b = {
+            damage = 1, karma = 10,
+            getBeamHitbox = function()
+                return { x1 = cx - 100, y1 = cy - 100, x2 = cx + 100, y2 = cy + 100, width = 20 }
+            end,
+        }
+        assert_eq(#Contact.hits(heartBox, { b }, false), 1)
+    end)
+
 end)

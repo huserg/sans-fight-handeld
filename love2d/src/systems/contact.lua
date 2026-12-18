@@ -6,24 +6,36 @@ local shouldDamage = require("src.systems.bone_color")
 
 local Contact = {}
 
--- The beam is a rectangle running forward from the mouth.
-local function onBeam(px, py, beam)
+-- Strict overlap of the soul's box with the beam, a rectangle running forward from
+-- the mouth (GasterBlastHit against the 4x4 PlayerHitbox), by separating axes.
+local function boxOnBeam(x1, y1, x2, y2, beam)
     local dx, dy = beam.x2 - beam.x1, beam.y2 - beam.y1
     local len = math.sqrt(dx * dx + dy * dy)
     if len == 0 then return false end
     dx, dy = dx / len, dy / len
-    local fx, fy = px - beam.x1, py - beam.y1
+    local hw = beam.width / 2
+    local bx, by = (x1 + x2) / 2, (y1 + y2) / 2
+    local ex, ey = (x2 - x1) / 2, (y2 - y1) / 2
+    local fx, fy = bx - beam.x1, by - beam.y1
+
+    -- Beam axes: the box's half extent projected on each.
     local along = fx * dx + fy * dy
-    if along < 0 or along > len then return false end
+    local alongExtent = ex * math.abs(dx) + ey * math.abs(dy)
+    if along + alongExtent <= 0 or along - alongExtent >= len then return false end
     local across = math.abs(fx * dy - fy * dx)
-    return across <= beam.width / 2
+    if across >= hw + ex * math.abs(dy) + ey * math.abs(dx) then return false end
+
+    -- Box axes: the beam's centre and half extent projected on x and y.
+    local mx, my = beam.x1 + dx * len / 2, beam.y1 + dy * len / 2
+    local rx = math.abs(dx) * len / 2 + math.abs(dy) * hw
+    local ry = math.abs(dy) * len / 2 + math.abs(dx) * hw
+    return math.abs(mx - bx) < rx + ex and math.abs(my - by) < ry + ey
 end
 
 -- heartBox = { x1, y1, x2, y2 }; moved = the soul moved this tick (colour gating).
 -- Returns the bullets that deal damage this tick, at most one per family.
 function Contact.hits(heartBox, entities, moved)
     local hx1, hy1, hx2, hy2 = heartBox[1], heartBox[2], heartBox[3], heartBox[4]
-    local cx, cy = (hx1 + hx2) / 2, (hy1 + hy2) / 2
     local beamHit, solidHit
 
     for _, e in ipairs(entities) do
@@ -31,7 +43,7 @@ function Contact.hits(heartBox, entities, moved)
             if e.getBeamHitbox then
                 if not beamHit then
                     local beam = e:getBeamHitbox()
-                    if beam and onBeam(cx, cy, beam) then beamHit = e end
+                    if beam and boxOnBeam(hx1, hy1, hx2, hy2, beam) then beamHit = e end
                 end
             elseif e.getHitbox and not solidHit then
                 local ex1, ey1, ex2, ey2 = e:getHitbox()

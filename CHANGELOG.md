@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.7.1] - 2026-12-18
+
+### Fixed
+
+- Blaster beams hit when they overlap the soul's 4x4 hitbox, as in the original,
+  instead of only when they cover its centre. The beams were 2px too lenient on
+  each side.
+
 ## [2.7.0] - 2026-12-18
 
 ### Changed

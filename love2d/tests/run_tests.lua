@@ -18,6 +18,7 @@ local suites = {
     "tests.test_offscreen_culling",
     "tests.test_menu_bones",
     "tests.test_player_turn_layout",
+    "tests.test_battle_break",
     "tests.test_ending_victory",
     "tests.test_sprite_font",
     "tests.test_bone_stab",

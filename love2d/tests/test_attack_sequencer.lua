@@ -29,6 +29,21 @@ describe("AttackSequencer delays", function()
         assert_true(sequencer:isFinished())
     end)
 
+    it("reads a $variable in the time column (sans_final slam loop $Wait1)", function()
+        Stubs.FakeBone.spawned = {}
+        local sequencer = makeSequencer(
+            "0,SET,Wait,0.5,,\n" ..
+            "$Wait,BoneV,100,300,30,0,180\n" ..
+            "0,EndAttack,,\n")
+
+        sequencer:update(0.3)
+        sequencer:update(0.1)
+        assert_eq(#Stubs.FakeBone.spawned, 0, "still waiting on $Wait")
+        sequencer:update(0.1)
+        sequencer:update(0)
+        assert_eq(#Stubs.FakeBone.spawned, 1)
+    end)
+
     it("runs due lines before adding the frame time, like the original Timeline", function()
         Stubs.FakeBone.spawned = {}
         local sequencer = makeSequencer(

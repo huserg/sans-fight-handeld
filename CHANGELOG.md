@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.7.3] - 2026-12-18
+
+### Fixed
+
+- The end of the final attack plays: Sans throws the soul against each wall in
+  turn, tiring as he goes. Delays given as a variable ($Wait1) were read as 0,
+  so the whole slam loop ran in one frame.
+- Sans starts sweating on the break turn and keeps sweating through phase 2.
+- The MISS text fades after its timeout during the menu instead of staying on
+  screen.
+
 ## [2.7.2] - 2026-12-18
 
 ### Fixed

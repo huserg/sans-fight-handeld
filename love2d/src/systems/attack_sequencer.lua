@@ -449,11 +449,12 @@ function AttackSequencer:update(dt)
             break
         end
 
-        if self.waitTimer < event.time then
+        local delay = tonumber(self.vm:resolve(event.time)) or 0
+        if self.waitTimer < delay then
             break
         end
 
-        self.waitTimer = self.waitTimer - event.time
+        self.waitTimer = self.waitTimer - delay
         self:executeEvent(event)
 
         executed = executed + 1

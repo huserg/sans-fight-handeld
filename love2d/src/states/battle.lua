@@ -253,9 +253,10 @@ end
 
 function Battle:startNextAttack()
     local name = self.turnManager:startAttack()
-    -- Battle.xml StartAttack: the break pauses megalovania.
+    -- Battle.xml StartAttack: the break pauses megalovania and Sans starts sweating.
     if self.turnManager:isSpare() then
         Audio:pauseMusic()
+        self.sans:setSweatLevel(2)
     end
     self:clearEntities()
     if not self.sequencer:loadAttack(name) then
@@ -361,6 +362,9 @@ function Battle:update(dt, game)
     self.battleClock = self.battleClock + dt
     if self.phase and self.phase.update then
         self.phase:update(dt, self)
+    end
+    if self.phaseName ~= "attack" then
+        self:updateOverlays(dt)
     end
     if self.karma and (self.phaseName == "attack" or self.phaseName == "player_turn"
             or self.phaseName == "action_resolve") then
@@ -546,6 +550,17 @@ end
 -- Check collision between point and beam line
 function Battle:addEntity(entity)
     table.insert(self.entities, entity)
+end
+
+-- Outside the attack phase only DamageFont texts live on, running out their Timeout.
+function Battle:updateOverlays(dt)
+    for i = #self.entities, 1, -1 do
+        local entity = self.entities[i]
+        if entity.persistent then
+            entity:update(dt)
+            if entity.dead then table.remove(self.entities, i) end
+        end
+    end
 end
 
 function Battle:clearEntities()

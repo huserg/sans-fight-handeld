@@ -85,7 +85,8 @@ function AttackParser.parseLine(line)
     end
 
     local event = {
-        time = tonumber(parts[1]) or 0,
+        -- Timeline.xml substitutes $variables in every column, the delay included.
+        time = tonumber(parts[1]) or (parts[1]:sub(1, 1) == "$" and parts[1]) or 0,
         command = parts[2],
         params = {}
     }

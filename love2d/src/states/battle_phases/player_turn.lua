@@ -13,6 +13,7 @@ local BattleMenu   = require("src.ui.battle_menu")
 local BoxText      = require("src.ui.box_text")
 local DamageNumber = require("src.ui.damage_number")
 local Fonts        = require("src.ui.fonts")
+local TargetFade   = require("src.entities.target_fade")
 
 -- Soul-as-cursor positions. In BTS the PlayerHeart snaps to the selected
 -- button's "Heart" image point (0.145x110, 0.5x42 -> +16/+21), and in
@@ -237,6 +238,8 @@ function PlayerTurn:update(dt, battle)
         end
         if self.swingClock >= self.swingEndTime then
             self.swingDone = false
+            self.choiceBlink = false
+            self:fadeTarget(battle)
             battle:onPlayerActionDone()
         end
         return
@@ -252,6 +255,7 @@ function PlayerTurn:update(dt, battle)
         or (self.choiceDir < 0 and self.choiceX < x1) then
             self.targetActive = false
             battle:addEntity(DamageNumber.new("MISS", MISS_X, MISS_Y))
+            self:fadeTarget(battle)
             battle:onPlayerActionDone()
             return
         end
@@ -340,6 +344,11 @@ end
 -- Return true when the current fight turn is the spare-offer turn.
 function PlayerTurn:isSpareMoment(battle)
     return battle.turnManager ~= nil and battle.turnManager:isSpare()
+end
+
+-- StartAttack sets Target State 2: the board fades out over the attack's start.
+function PlayerTurn:fadeTarget(battle)
+    battle:addEntity(TargetFade.new(self.targetSprite, TARGET_CX, TARGET_CY))
 end
 
 -- Called when confirm is pressed while the target board is active.

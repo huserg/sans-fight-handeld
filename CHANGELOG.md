@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.7.4] - 2026-12-19
+
+### Fixed
+
+- The FIGHT target board narrows and fades out over 0.4s as the attack starts,
+  as in the original, instead of vanishing at once.
+
 ## [2.7.3] - 2026-12-18
 
 ### Fixed

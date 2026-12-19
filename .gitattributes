@@ -1,2 +1,4 @@
+# Keep every file byte for byte (the repo mixes CRLF and LF sources)
+* -text
 # Shell scripts must keep LF endings so they run on Linux/WSL and the device
 *.sh text eol=lf

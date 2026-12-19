@@ -1,5 +1,5 @@
 // Trace the original C2 game (c2-export/) tick by tick for diffing with love2d/tools/tracer.lua.
-// Setup: `bun add playwright-core@1.49` next to this file, chromium headless_shell 1148 in
+// Setup: `bun install` in this folder, chromium headless_shell 1148 in
 // ~/.cache/ms-playwright, and c2-export/ served on :8765 (python3 -m http.server 8765).
 // Usage: node trace_c2.mjs <attack> <seconds> <out.json> [inputs-json]   (SHOTS=t1,t2 for PNGs in shots/)
 // inputs-json: [[tick, "down"|"up", "ArrowUp"], ...] ticks counted from the heart's first visible tick.
